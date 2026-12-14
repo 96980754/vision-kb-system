@@ -1,0 +1,191 @@
+"""硬件参数 SQL 查询、品牌护栏与规则加权打分模块。
+
+业务护栏：
+- 仅允许 14 个标准品牌（中文名/英文名 格式）；
+- 只输出价格档位（经济/主流/高端），不涉及任何具体金额；
+- 未命中或字段为空时显式返回“参数库未收录”，绝不编造默认参数。
+"""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+from sqlalchemy import Engine, bindparam, text
+
+ALLOWED_BRANDS: tuple[str, ...] = (
+    "海康机器人/Hikrobot",
+    "华睿科技/Huaray",
+    "大恒图像/Daheng",
+    "巴斯勒/Basler",
+    "康耐视/Cognex",
+    "基恩士/Keyence",
+    "索尼/Sony",
+    "映美精/TheImagingSource",
+    "长步道/Chiopt",
+    "奥普特/Opt",
+    "东正光学/Dongzheng",
+    "施耐德/Schneider",
+    "普密斯/Pomeas",
+    "康视达/CST",
+)
+ALLOWED_PRICE_TIERS: tuple[str, ...] = ("经济", "主流", "高端")
+NOT_FOUND_MESSAGE = "参数库未收录"
+
+
+@dataclass(frozen=True)
+class HardwareQuery:
+    """硬件选型查询条件。"""
+
+    category: str | None = None
+    brand: str | None = None
+    min_resolution_w: int | None = None
+    interface: str | None = None
+    price_tier: str | None = None
+    keyword: str | None = None
+    limit: int = 5
+    weights: dict[str, float] = field(
+        default_factory=lambda: {"resolution": 0.4, "fps": 0.2, "price": 0.2, "compat": 0.2}
+    )
+
+
+@dataclass(frozen=True)
+class HardwareCandidate:
+    """标准化硬件候选结果。"""
+
+    brand: str
+    model: str
+    category: str
+    sensor_format: str | None
+    pixel_size_um: float | None
+    resolution_w: int | None
+    resolution_h: int | None
+    max_fps: float | None
+    interface: str | None
+    lens_mount: str | None
+    price_tier: str
+    dimensions_mm: str | None
+    drawing_path: str | None
+    notes: str | None
+    score: float = 0.0
+    reasons: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class SelectionResult:
+    """选型结果契约。"""
+
+    status: str
+    message: str
+    candidates: list[HardwareCandidate] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "status": self.status,
+            "message": self.message,
+            "candidates": [asdict(candidate) for candidate in self.candidates],
+        }
+
+
+def validate_query(query: HardwareQuery) -> str | None:
+    """校验查询条件是否违反品牌/价格档位护栏。"""
+    if query.brand is not None and query.brand not in ALLOWED_BRANDS:
+        return f"品牌不在标准品牌库中，仅支持 14 个标准品牌（格式：中文名/英文名）"
+    if query.price_tier is not None and query.price_tier not in ALLOWED_PRICE_TIERS:
+        return "价格档位仅支持：经济 / 主流 / 高端"
+    if query.min_resolution_w is not None and query.min_resolution_w <= 0:
+        return "最小水平分辨率必须大于 0"
+    return None
+
+
+def _build_sql(query: HardwareQuery) -> tuple[str, dict[str, Any]]:
+    clauses = ["1 = 1"]
+    params: dict[str, Any] = {}
+    if query.category:
+        clauses.append("category = :category")
+        params["category"] = query.category
+    if query.brand:
+        clauses.append("brand = :brand")
+        params["brand"] = query.brand
+    if query.min_resolution_w is not None:
+        clauses.append("resolution_w >= :min_resolution_w")
+        params["min_resolution_w"] = query.min_resolution_w
+    if query.interface:
+        clauses.append("interface = :interface")
+        params["interface"] = query.interface
+    if query.price_tier:
+        clauses.append("price_tier = :price_tier")
+        params["price_tier"] = query.price_tier
+    if query.keyword:
+        clauses.append("(model ILIKE :keyword OR notes ILIKE :keyword)")
+        params["keyword"] = f"%{query.keyword}%"
+    clauses.append("brand IN :allowed_brands")
+    params["allowed_brands"] = list(ALLOWED_BRANDS)
+    safe_limit = max(1, min(int(query.limit), 50))
+    params["limit"] = safe_limit
+    sql = "SELECT * FROM hardware_cameras WHERE " + " AND ".join(clauses) + " ORDER BY id LIMIT :limit"
+    return sql, params
+
+
+def _to_candidate(row: Any) -> HardwareCandidate:
+    return HardwareCandidate(
+        brand=row.brand,
+        model=row.model,
+        category=row.category,
+        sensor_format=row.sensor_format,
+        pixel_size_um=float(row.pixel_size_um) if row.pixel_size_um is not None else None,
+        resolution_w=row.resolution_w,
+        resolution_h=row.resolution_h,
+        max_fps=float(row.max_fps) if row.max_fps is not None else None,
+        interface=row.interface,
+        lens_mount=row.lens_mount,
+        price_tier=row.price_tier,
+        dimensions_mm=row.dimensions_mm,
+        drawing_path=row.drawing_path,
+        notes=row.notes,
+    )
+
+
+def _score_candidate(candidate: HardwareCandidate, query: HardwareQuery) -> HardwareCandidate:
+    weights = query.weights
+    resolution_score = 0.5
+    if query.min_resolution_w is not None and candidate.resolution_w is not None:
+        resolution_score = 1.0 if candidate.resolution_w >= query.min_resolution_w else 0.0
+    fps_score = min(candidate.max_fps / 60.0, 1.0) if candidate.max_fps is not None else 0.0
+    price_pref = {"经济": 1.0, "主流": 0.7, "高端": 0.4}
+    price_score = 1.0 if query.price_tier and candidate.price_tier == query.price_tier else price_pref.get(candidate.price_tier, 0.5)
+    compat_score = 1.0 if query.interface and candidate.interface == query.interface else (0.6 if not query.interface else 0.2)
+    score = (
+        weights.get("resolution", 0.0) * resolution_score
+        + weights.get("fps", 0.0) * fps_score
+        + weights.get("price", 0.0) * price_score
+        + weights.get("compat", 0.0) * compat_score
+    )
+    reasons = [
+        f"分辨率满足要求: {candidate.resolution_w}x{candidate.resolution_h}" if resolution_score >= 1.0 else "分辨率未达筛选下限或未指定",
+        f"最大帧率: {candidate.max_fps} fps" if candidate.max_fps is not None else "帧率字段为空",
+        f"价格档位: {candidate.price_tier}",
+        f"接口: {candidate.interface or '字段未收录'}",
+    ]
+    return HardwareCandidate(**{**asdict(candidate), "score": round(score, 4), "reasons": reasons})
+
+
+def query_hardware(engine: Engine, query: HardwareQuery) -> SelectionResult:
+    """执行参数化 SQL 查询并按规则权重排序，未命中统一返回“参数库未收录”。"""
+    validation_error = validate_query(query)
+    if validation_error is not None:
+        return SelectionResult(status="invalid_query", message=validation_error)
+
+    sql, params = _build_sql(query)
+    statement = text(sql).bindparams(bindparam("allowed_brands", expanding=True))
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(statement, params).fetchall()
+    except Exception:
+        return SelectionResult(status="error", message="硬件参数库查询失败，请检查数据库连接或表结构")
+
+    if not rows:
+        return SelectionResult(status="not_found", message=NOT_FOUND_MESSAGE)
+    candidates = [_score_candidate(_to_candidate(row), query) for row in rows]
+    candidates.sort(key=lambda item: (-item.score, item.model))
+    return SelectionResult(status="ok", message="查询成功", candidates=candidates)

@@ -1,0 +1,1 @@
+Sandpack static preview relay assets (Apache-2.0), sourced from npm package static-browser-server@1.0.3 for offline HTML/SVG/Markdown previews.

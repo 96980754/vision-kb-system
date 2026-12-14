@@ -1,0 +1,39 @@
+# 机器视觉智能问答与选型系统 - LibreChat 配置
+# 文档: https://www.librechat.ai/docs/configuration/librechat_yaml
+version: 1.3.19
+cache: true
+
+interface:
+  customWelcome: '机器视觉智能问答与选型系统：输入检测需求，获取确定性光学计算、硬件选型与可下载视觉方案书。'
+  # 默认把 Artifacts（本地离线 Sandpack 渲染）与 MCP 工具固定到输入栏
+  defaultPinnedTools:
+    - 'artifacts'
+    - 'mcp'
+
+# 自定义 OpenAI 兼容商业模型端点；apiKey / baseURL 支持 ${ENV_VAR} 展开
+endpoints:
+  custom:
+    - name: 'VisionLLM'
+      apiKey: '${LLM_API_KEY}'
+      baseURL: '${LLM_BASE_URL}'
+      models:
+        # fetch: true 会通过 ${LLM_BASE_URL}/models 自动拉取模型列表
+        default: ['deepseek-v4-pro']
+        fetch: true
+      titleConvo: true
+      titleModel: 'deepseek-v4-pro'
+      modelDisplayLabel: 'VisionKB 商业大模型'
+
+# 允许 LibreChat 访问内部网络中的 MCP 容器（主机名 + 端口精确放行）
+mcpSettings:
+  allowedDomains:
+    - 'mcp_server'
+  allowedAddresses:
+    - 'mcp_server:8000'
+
+# 通过 Streamable HTTP 挂载 Python FastMCP 工具服务
+mcpServers:
+  vision-kb:
+    type: streamable-http
+    url: http://mcp_server:8000/mcp
+    timeout: 120000

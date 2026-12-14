@@ -1,0 +1,42 @@
+# Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Runtime data / volumes
+volumes/
+exports/
+raw_data/
+logs/
+data/
+*.sqlite
+*.db
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Node
+node_modules/
+dist/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.bak
+*.tmp
+
+# Generated Word templates (recreated by init script / Docker build)
+mcp_server/templates/solution_template.docx

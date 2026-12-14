@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>{{ title }}</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px; color: #1f2933; background: #f5f7fa;
+    font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", Arial, sans-serif;
+    line-height: 1.6;
+  }
+  .page { max-width: 1080px; margin: 0 auto; background: #ffffff; padding: 32px 36px; border: 1px solid #d9e2ec; border-radius: 8px; }
+  h1 { margin: 0 0 6px; font-size: 26px; color: #102a43; }
+  h2 { margin: 26px 0 10px; font-size: 18px; color: #102a43; border-left: 4px solid #2f80ed; padding-left: 10px; }
+  .meta { color: #52606d; font-size: 13px; margin-bottom: 18px; }
+  .summary { background: #f0f6ff; border: 1px solid #cfe0ff; border-radius: 6px; padding: 12px 14px; }
+  ul { margin: 6px 0; padding-left: 22px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+  th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; vertical-align: top; }
+  th { background: #eaf2ff; color: #102a43; font-weight: 600; }
+  tr:nth-child(even) td { background: #fafcff; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; background: #e6f4ea; color: #1e6b3a; font-size: 12px; }
+  .svg-wrap { border: 1px solid #cbd5e1; border-radius: 6px; padding: 12px; background: #fbfdff; overflow-x: auto; }
+  .note { color: #52606d; font-size: 12px; margin-top: 8px; }
+  .empty { color: #9aa5b1; font-style: italic; }
+  footer { margin-top: 28px; padding-top: 12px; border-top: 1px dashed #cbd5e1; color: #7b8794; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <h1>{{ title }}</h1>
+  <div class="meta">客户：{{ customer if customer else "未填写" }} ｜ 生成时间：{{ generated_at }}</div>
+  {% if summary %}<div class="summary">{{ summary }}</div>{% endif %}
+
+  <h2>一、检测需求</h2>
+  {% if requirements %}
+  <ul>{% for item in requirements %}<li>{{ item }}</li>{% endfor %}</ul>
+  {% else %}<p class="empty">未填写检测需求条目</p>{% endif %}
+
+  <h2>二、光学/几何计算</h2>
+  {% if formula_results %}
+  <table>
+    <thead><tr><th>公式编号</th><th>名称</th><th>结果</th><th>单位</th><th>说明</th></tr></thead>
+    <tbody>
+    {% for f in formula_results %}
+      <tr>
+        <td>{{ f.formula_id }}</td>
+        <td>{{ f.name or "未命名" }}</td>
+        <td>{% if f.result is not none %}{{ f.result }}{% else %}<span class="empty">未提供</span>{% endif %}</td>
+        <td>{{ f.unit or "-" }}</td>
+        <td>{{ f.message or "-" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">暂无公式计算结果</p>{% endif %}
+
+  <h2>三、光学布局示意</h2>
+  <div class="svg-wrap">
+    <svg viewBox="0 0 900 240" width="100%" height="240" role="img" aria-label="光学布局示意">
+      <defs>
+        <marker id="arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+          <path d="M0,0 L6,3 L0,6 z" fill="#52606d" />
+        </marker>
+      </defs>
+      <rect x="0" y="0" width="900" height="240" fill="#fbfdff" />
+      <line x1="40" y1="120" x2="860" y2="120" stroke="#9fb3c8" stroke-width="1.5" stroke-dasharray="6 5" />
+      <!-- 被测目标平面 -->
+      <rect x="60" y="88" width="16" height="64" fill="#2f80ed" />
+      <text x="34" y="172" font-size="13" fill="#102a43">被测目标</text>
+      <!-- 光源 -->
+      <path d="M110,40 L170,64 L170,176 L110,200 Z" fill="#fde68a" stroke="#d97706" />
+      <text x="108" y="222" font-size="13" fill="#102a43">光源（照明）</text>
+      <!-- 镜头 -->
+      <rect x="380" y="102" width="60" height="36" rx="4" fill="#cbd5e1" stroke="#52606d" />
+      <text x="374" y="160" font-size="13" fill="#102a43">镜头</text>
+      <!-- 相机 -->
+      <rect x="470" y="90" width="110" height="60" rx="6" fill="#dbeafe" stroke="#1d4ed8" />
+      <text x="488" y="126" font-size="14" fill="#102a43">工业相机</text>
+      <text x="596" y="126" font-size="13" fill="#52606d">→ 图像采集/处理</text>
+      <!-- 视场标注 -->
+      <line x1="60" y1="72" x2="170" y2="72" stroke="#52606d" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+      <text x="64" y="62" font-size="13" fill="#102a43">FOV = {{ layout.fov_mm if layout.fov_mm is not none else "未提供" }}{% if layout.fov_mm is not none %} mm{% endif %}</text>
+      <!-- 工作距离标注 -->
+      <line x1="76" y1="196" x2="380" y2="196" stroke="#52606d" stroke-width="1.5" marker-start="url(#arrow)" marker-end="url(#arrow)" />
+      <text x="170" y="216" font-size="13" fill="#102a43">工作距离 = {{ layout.working_distance_mm if layout.working_distance_mm is not none else "未提供" }}{% if layout.working_distance_mm is not none %} mm{% endif %}</text>
+      <text x="620" y="54" font-size="12" fill="#52606d">最小缺陷：{{ layout.min_defect_mm if layout.min_defect_mm is not none else "未提供" }}{% if layout.min_defect_mm is not none %} mm{% endif %}</text>
+      <text x="620" y="74" font-size="12" fill="#52606d">过采样系数：{{ layout.oversampling_factor if layout.oversampling_factor is not none else "未提供" }}</text>
+    </svg>
+  </div>
+  {% if layout.notes %}<p class="note">{{ layout.notes }}</p>{% endif %}
+
+  <h2>四、推荐硬件</h2>
+  {% if selected_hardware %}
+  <table>
+    <thead><tr><th>类别</th><th>品牌</th><th>型号</th><th>价格档位</th><th>选型理由</th><th>尺寸图路径</th></tr></thead>
+    <tbody>
+    {% for hw in selected_hardware %}
+      <tr>
+        <td>{{ hw.category or "-" }}</td>
+        <td>{{ hw.brand or "未提供" }}</td>
+        <td>{{ hw.model }}</td>
+        <td>{% if hw.price_tier %}<span class="badge">{{ hw.price_tier }}</span>{% else %}-{% endif %}</td>
+        <td>{{ hw.reason or "-" }}</td>
+        <td>{{ hw.drawing_path or "未收录" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">暂无推荐硬件</p>{% endif %}
+
+  <h2>五、硬件 BOM 表</h2>
+  {% if bom %}
+  <table>
+    <thead>
+      <tr><th>序号</th><th>类别</th><th>品牌</th><th>型号</th><th>数量</th><th>关键参数</th><th>价格档位</th><th>尺寸图路径</th><th>备注</th></tr>
+    </thead>
+    <tbody>
+    {% for item in bom %}
+      <tr>
+        <td>{{ loop.index }}</td>
+        <td>{{ item.category }}</td>
+        <td>{{ item.brand or "未提供" }}</td>
+        <td>{{ item.model }}</td>
+        <td>{{ item.quantity }}</td>
+        <td>{{ item.key_params or "-" }}</td>
+        <td>{% if item.price_tier %}<span class="badge">{{ item.price_tier }}</span>{% else %}-{% endif %}</td>
+        <td>{{ item.drawing_path or "未收录" }}</td>
+        <td>{{ item.note or "-" }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="empty">暂无 BOM 条目</p>{% endif %}
+
+  {% if notes %}
+  <h2>六、备注</h2>
+  <ul>{% for note in notes %}<li>{{ note }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <footer>本方案由机器视觉智能问答与选型系统离线生成；参数以参数库为准，价格仅提供档位，不含具体金额。</footer>
+</div>
+</body>
+</html>

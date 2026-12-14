@@ -1,0 +1,191 @@
+name: vision-kb-system
+
+services:
+  librechat-mongodb:
+    image: mongo:7
+    container_name: vision-mongodb
+    restart: unless-stopped
+    command: mongod --noauth
+    volumes:
+      - ./volumes/mongo:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    networks:
+      - vision_net
+
+  librechat:
+    image: librechat/librechat:latest
+    container_name: vision-librechat
+    restart: unless-stopped
+    ports:
+      - "${LIBRECHAT_PORT}:${LIBRECHAT_PORT}"
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: "${LIBRECHAT_PORT}"
+      MONGO_URI: mongodb://librechat-mongodb:27017/LibreChat
+      DOMAIN_CLIENT: "http://${HOST_IP}:${LIBRECHAT_PORT}"
+      DOMAIN_SERVER: "http://${HOST_IP}:${LIBRECHAT_PORT}"
+      APP_TITLE: "${APP_TITLE}"
+      # 浏览器 iframe 直接请求宿主机地址，严禁填写 Docker 内部容器名
+      SANDPACK_BUNDLER_URL: "http://${HOST_IP}:${SANDPACK_BUNDLER_PORT}"
+      SANDPACK_STATIC_BUNDLER_URL: "http://${HOST_IP}:${SANDPACK_STATIC_PORT}"
+      CONFIG_PATH: /app/librechat.yaml
+    volumes:
+      - ./config/librechat.yaml:/app/librechat.yaml:ro
+      - ./volumes/librechat/images:/app/client/public/images
+      - ./volumes/librechat/uploads:/app/uploads
+      - ./volumes/librechat/logs:/app/logs
+    depends_on:
+      librechat-mongodb:
+        condition: service_healthy
+      mcp_server:
+        condition: service_started
+    networks:
+      - vision_net
+
+  sandpack-bundler:
+    image: ghcr.io/librechat-ai/codesandbox-client/bundler:latest
+    container_name: vision-sandpack-bundler
+    restart: unless-stopped
+    ports:
+      - "${SANDPACK_BUNDLER_PORT}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - vision_net
+
+  sandpack-static:
+    image: nginx:alpine
+    container_name: vision-sandpack-static
+    restart: unless-stopped
+    ports:
+      - "${SANDPACK_STATIC_PORT}:80"
+    volumes:
+      - ./config/sandpack-preview:/usr/share/nginx/html:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - vision_net
+
+  lightrag:
+    image: ghcr.io/hkuds/lightrag:latest
+    container_name: vision-lightrag
+    restart: unless-stopped
+    ports:
+      - "${LIGHTRAG_PORT}:9621"
+    environment:
+      HOST: 0.0.0.0
+      PORT: "9621"
+      WORKING_DIR: /app/data/rag_storage
+      INPUT_DIR: /app/data/inputs
+      LLM_BINDING: openai
+      LLM_MODEL: "${LLM_MODEL}"
+      LLM_BINDING_HOST: "${LLM_BASE_URL}"
+      LLM_BINDING_API_KEY: "${LLM_API_KEY}"
+      EMBEDDING_BINDING: openai
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL}"
+      EMBEDDING_BINDING_HOST: "${EMBEDDING_BASE_URL}"
+      EMBEDDING_BINDING_API_KEY: "${EMBEDDING_API_KEY}"
+      EMBEDDING_DIM: "${EMBEDDING_DIM}"
+      LIGHTRAG_API_KEY: "${LIGHTRAG_API_KEY}"
+      WEBUI_TITLE: "机器视觉知识图谱"
+    volumes:
+      - ./volumes/lightrag/rag_storage:/app/data/rag_storage
+      - ./volumes/lightrag/inputs:/app/data/inputs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9621/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 40s
+    networks:
+      - vision_net
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: vision-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB}"
+      POSTGRES_USER: "${POSTGRES_USER}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}"
+    ports:
+      - "${POSTGRES_PORT}:5432"
+    volumes:
+      - ./volumes/postgres:/var/lib/postgresql/data
+      - ./config/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - vision_net
+
+  mcp_server:
+    build:
+      context: ./mcp_server
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL}"
+    container_name: vision-mcp-server
+    restart: unless-stopped
+    ports:
+      - "${MCP_SERVER_PORT}:8000"
+    environment:
+      DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+      LIGHTRAG_BASE_URL: "http://lightrag:9621"
+      LIGHTRAG_API_KEY: "${LIGHTRAG_API_KEY}"
+      LIGHTRAG_TIMEOUT_SECONDS: "${LIGHTRAG_TIMEOUT_SECONDS}"
+      EXPORT_BASE_URL: "http://${HOST_IP}:${MCP_SERVER_PORT}/exports"
+      EXPORT_DIR: /app/exports
+      MCP_HOST: 0.0.0.0
+      MCP_PORT: "8000"
+    volumes:
+      - ./exports:/app/exports
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - vision_net
+
+  admin_panel:
+    build:
+      context: ./admin_panel
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL}"
+    container_name: vision-admin-panel
+    restart: unless-stopped
+    ports:
+      - "${ADMIN_PANEL_PORT}:${ADMIN_PANEL_PORT}"
+    environment:
+      DATABASE_URL: "postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}"
+      LLM_BASE_URL: "${LLM_BASE_URL}"
+      LLM_API_KEY: "${LLM_API_KEY}"
+      LLM_MODEL: "${LLM_MODEL}"
+      LIGHTRAG_BASE_URL: "http://lightrag:9621"
+      LIGHTRAG_API_KEY: "${LIGHTRAG_API_KEY}"
+      LIGHTRAG_TIMEOUT_SECONDS: "${LIGHTRAG_TIMEOUT_SECONDS}"
+      ADMIN_PANEL_TITLE: "${ADMIN_PANEL_TITLE}"
+      ADMIN_PANEL_PORT: "${ADMIN_PANEL_PORT}"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - vision_net
+
+networks:
+  vision_net:
+    driver: bridge

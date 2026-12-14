@@ -1,0 +1,11 @@
+fastmcp
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+jinja2
+docxtpl
+python-docx
+openpyxl
+httpx
+pydantic
