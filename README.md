@@ -1,109 +1,130 @@
 # 机器视觉智能问答与选型系统（vision-kb-system）
 
-面向机器视觉售前/方案设计的离线内网问答与选型系统：
-LibreChat（对话与 Artifacts 预览）+ 本地自托管 Sandpack（离线 HTML 方案渲染）+ FastMCP/FastAPI（确定性公式、参数查询、知识图谱检索、方案导出）+ LightRAG（向量 + 图谱混合检索）+ PostgreSQL（硬件参数与审计日志）+ Streamlit（管理员审计与知识反哺）。
+面向机器视觉售前与方案设计的离线内网问答与选型系统：
+**LibreChat（源码二次开发，对话与 Artifacts 预览）+ 本地自托管 Sandpack（离线 HTML/React 方案渲染）+ FastMCP/FastAPI（确定性公式、参数查询、知识图谱检索、方案导出）+ LightRAG（向量 + 图谱混合检索）+ 本地离线 Embedding 服务 + PostgreSQL（硬件参数与审计日志）+ Streamlit（管理员审计与知识反哺）**。
 
-## 一、快速启动
+---
+
+## 一、Docker 一键启动与自动化体检
 
 ```bash
 cd vision-kb-system
 cp .env.example .env
-# 编辑 .env：填入 LLM_API_KEY（OpenAI 兼容商业模型 API Key）及必填项
+# 编辑 .env：填入 LLM_API_KEY（OpenAI 兼容商业模型 API Key）及安全密钥
+
+# 1. 校验编排语法
+docker compose config --quiet
+
+# 2. 构建（librechat 源码镜像、embedding、mcp_server、admin_panel）并启动全栈
 docker compose up -d --build
+
+# 3. 检查容器状态（所有服务应为 Up / healthy）
 docker compose ps
+
+# 4. 运行全链路自动化体检脚本
+python3 scripts/smoke_test.py
 ```
 
-> 大模型与向量说明：`LLM_*` 为对话/方案生成用商业大模型（OpenAI 兼容，如 DeepSeek-V3/Qwen-Max）；LightRAG 混合检索还需要一个支持 embeddings 的 OpenAI 兼容服务，请通过 `EMBEDDING_BASE_URL` / `EMBEDDING_API_KEY` / `EMBEDDING_MODEL` 配置（DeepSeek 对话接口不提供 embeddings；未配置可用嵌入服务时，`search_knowledge_graph` 会返回结构化可读错误并写入 `audit_logs`，不影响其他工具）。
->
-> 离线/内网说明：若部署环境无法访问 `ghcr.io`，可用官方 PyPI 包 `lightrag-hku[api]` 构建本地镜像并打 tag 为 `ghcr.io/hkuds/lightrag:latest`，`docker-compose.yml` 无需修改。
-
-首次启动会自动：
+首次启动会自动完成：
+- 从 `./librechat/` 本地源码构建 LibreChat 镜像并挂载 `./config/librechat.yaml`；
+- 启动本地离线 `vision-embedding`（`BAAI/bge-small-zh-v1.5`，512 维，ONNX CPU 推理，模型缓存持久化在 `./volumes/embedding`）；
 - 在 PostgreSQL 执行 `config/init.sql`，创建 `audit_logs` 与 `hardware_cameras` 示例表；
 - 构建 `mcp_server` / `admin_panel` 镜像并生成 Word 方案书母版；
-- 启动 LibreChat、MongoDB、本地 Sandpack bundler 与静态预览服务、LightRAG。
+- 启动 MongoDB、本地 Sandpack Bundler、Sandpack Static Preview 与 LightRAG。
 
-停止：`docker compose down`（保留 `volumes/` 数据卷目录）；重建：`docker compose up -d --build`。
+> **部署到甲方局域网服务器：只改一行**
+> 将 `.env` 中 `HOST_IP=localhost` 改为局域网可达 IP（如 `HOST_IP=192.168.1.50`），再执行 `docker compose up -d`。
+> `SANDPACK_BUNDLER_URL`、`SANDPACK_STATIC_BUNDLER_URL`、`DOMAIN_CLIENT/DOMAIN_SERVER` 与 `EXPORT_BASE_URL` 均由 Compose 依据 `HOST_IP` 自动拼装。
+> **严禁**把 Sandpack URL 写成 Docker 内部容器名（浏览器 iframe 直接访问宿主机地址）。
 
-## 二、部署到甲方服务器：只改一行
-
-在 `.env` 中只修改 `HOST_IP`：
-
-```dotenv
-HOST_IP=192.168.1.50   # 改为甲方局域网内可达的服务器 IP
+停止与重建：
+```bash
+docker compose down                 # 停止并移除容器（保留 volumes/ 数据卷）
+docker compose up -d --build        # 重建自定义镜像并启动
 ```
 
-然后重新执行 `docker compose up -d`。`docker-compose.yml` 会自动用 `HOST_IP` 拼装：
-- `SANDPACK_BUNDLER_URL=http://${HOST_IP}:3090`
-- `SANDPACK_STATIC_BUNDLER_URL=http://${HOST_IP}:3091`
-- LibreChat 访问域名 `DOMAIN_CLIENT/DOMAIN_SERVER=http://${HOST_IP}:3080`
-- 方案导出下载地址 `EXPORT_BASE_URL=http://${HOST_IP}:8000/exports`
+---
 
-> 说明：Sandpack URL 由用户浏览器 iframe 直接请求，必须填写宿主机/局域网可达 IP，严禁填 Docker 内部容器名。
+## 二、本地修改 `librechat/client/src/` 前端热更新与重新打包
 
-## 三、服务端口清单
+> 修改前端前请务必遵守 `AGENTS.md` 第 1 节「LibreChat 源码修改边界（外科手术原则）」：仅在 `librechat/client/src/` 内做最小侵入改动，不改 `librechat/package.json` 核心依赖，不改 `librechat/api/` 内核逻辑。
 
-| 服务 | 容器名 | 宿主机端口（.env 变量） | 说明 |
-|---|---|---|---|
-| LibreChat | vision-librechat | 3080 (`LIBRECHAT_PORT`) | 对话入口 / Artifacts 预览 |
-| LibreChat MongoDB | vision-mongodb | 内部 27017 | 仅 `vision_net` 内部访问 |
-| Sandpack Bundler | vision-sandpack-bundler | 3090 (`SANDPACK_BUNDLER_PORT`) | 离线 React/TS Artifacts 打包 |
-| Sandpack Static Preview | vision-sandpack-static | 3091 (`SANDPACK_STATIC_PORT`) | 离线 HTML/SVG/Markdown 等静态预览（`static-browser-server` 中继资源） |
-| LightRAG | vision-lightrag | 9621 (`LIGHTRAG_PORT`) | 知识图谱 WebUI + 混合检索 API |
-| PostgreSQL | vision-postgres | 5432 (`POSTGRES_PORT`) | 硬件参数表与审计日志 |
-| MCP Server | vision-mcp-server | 8000 (`MCP_SERVER_PORT`) | FastMCP（`/mcp`）+ FastAPI 健康检查/导出下载 |
-| Admin Panel | vision-admin-panel | 8501 (`ADMIN_PANEL_PORT`) | Streamlit 审计与知识反哺看板 |
+### 1. 本地 Vite 热更新开发调试（推荐日常改界面使用）
 
-本地访问地址（默认 `HOST_IP=localhost`）：
-- LibreChat：http://localhost:3080
-- Sandpack Bundler：http://localhost:3090
-- Sandpack Static Preview：http://localhost:3091
-- LightRAG：http://localhost:9621
-- MCP 健康检查：http://localhost:8000/health
-- 导出文件下载前缀：http://localhost:8000/exports/<filename>
-- Streamlit 管理后台：http://localhost:8501
-
-## 四、离线渲染与 MCP 工具说明
-
-- `config/librechat.yaml` 已注册：
-  - 自定义 OpenAI 兼容模型端点 `VisionLLM`（`apiKey`/`baseURL` 从 `.env` 的 `LLM_API_KEY`/`LLM_BASE_URL` 读取，模型列表自动 fetch）；
-  - MCP 服务 `vision-kb`：`http://mcp_server:8000/mcp`（Streamable HTTP）；
-  - 默认固定 `artifacts` 与 `mcp` 工具到输入栏。
-- `mcp_server/server.py` 暴露 4 个工具（均带 `audit_logs` 统一审计装饰器）：
-  1. `calc_vision_formula`：F01 所需单边像素 = FOV / (最小缺陷 / 过采样系数)，F02~F16 预留扩展接口；
-  2. `query_hardware_sql`：PostgreSQL 参数化查询 + 品牌护栏 + 规则加权打分，未命中返回“参数库未收录”；
-  3. `search_knowledge_graph`：HTTP 调用 LightRAG `/query`（hybrid 模式）；
-  4. `render_and_export_solution`：生成单文件自包含 HTML（仅内联 CSS/SVG，无外网 CDN）+ `.docx` 方案书 + `.xlsx` BOM 表，并返回下载 URL。
-- `mcp_server/formulas.py` 为纯函数模块，无数据库依赖；`selector.py` 负责 SQL/兼容校验/打分；`templates/` 存放离线 HTML 模板与 Word 母版初始化脚本。
-
-## 五、4 人分工模块入口
-
-| 成员 | 负责模块 | 主要入口文件 |
-|---|---|---|
-| A：基础设施与部署 | Compose、端口、环境变量、离线 Sandpack、备份 | `docker-compose.yml`、`.env.example`、`config/librechat.yaml`、`config/init.sql`、`config/sandpack-preview/` |
-| B：确定性计算与硬件选型 | F01~F16 公式、SQL 查询与打分、品牌/档位护栏 | `mcp_server/formulas.py`、`mcp_server/selector.py`、`tests/` |
-| C：MCP 服务与方案导出 | MCP 工具注册与审计、HTML/Word/Excel 渲染 | `mcp_server/server.py`、`mcp_server/renderer.py`、`mcp_server/templates/` |
-| D：管理员看板与数据运营 | Streamlit 审计分析、知识反哺、CSV 导入与评测基准 | `admin_panel/app.py`、`scripts/import_csv_template.py`、`scripts/run_benchmark_stub.py` |
-
-公共规范见根目录 `AGENTS.md`（所有 AI 编程助手统一读取），`CLAUDE.md` 与 `.cursor/rules/project-rules.mdc` 为兼容入口。
-
-## 六、私有 Git 远程绑定命令
+前提：已通过 `docker compose up -d` 启动后端容器（LibreChat 后端监听 `http://localhost:3080`）。
 
 ```bash
-# 在已配置 SSH Key 的机器上（主分支 main、开发分支 dev 已建好）
+cd librechat
+npm ci                              # 首次安装依赖
+npm run build:packages              # 首次构建共享 workspace 包
+npm run frontend:dev                # 启动 Vite 热更新开发服务器（默认代理 /api 至 localhost:3080）
+```
+
+### 2. 前端修改完成后重新打包并更新 Docker 镜像
+
+```bash
+# 在项目根目录 vision-kb-system/ 执行：
+docker compose build librechat
+docker compose up -d librechat
+
+# 验证首页与 MCP 连接恢复正常
+python3 scripts/smoke_test.py
+```
+
+---
+
+## 三、服务端口清单与访问地址
+
+| 服务 | 容器名 | 宿主机端口（.env 变量） | 镜像来源 | 说明 |
+|---|---|---|---|---|
+| LibreChat | `vision-librechat` | `3080` (`LIBRECHAT_PORT`) | 本地源码构建 `./librechat` | 对话入口 / Artifacts 预览 / MCP 客户端 |
+| MongoDB | `vision-mongodb` | 内部 `27017` | `mongo:7` | LibreChat 用户与会话存储（仅 `vision_net` 内部访问） |
+| Sandpack Bundler | `vision-sandpack-bundler` | `3090` (`SANDPACK_BUNDLER_PORT`) | `ghcr.io/librechat-ai/codesandbox-client/bundler:latest` | 离线 React/TS Artifacts 打包服务 |
+| Sandpack Static | `vision-sandpack-static` | `3091` (`SANDPACK_STATIC_PORT`) | `nginx:alpine` + `config/sandpack-static.conf` | 离线 HTML/SVG/Markdown 静态预览（支持相对重定向与 CORS） |
+| Local Embedding | `vision-embedding` | 内部 `8080` | 本地构建 `./embedding_service` | 本地离线 OpenAI 兼容 `/v1/embeddings`（`BAAI/bge-small-zh-v1.5`，512 维） |
+| LightRAG（可控引擎） | `vision-lightrag` | `9621` (`LIGHTRAG_PORT`) | 本地构建 `./rag_service` (`lightrag-hku`) | 内嵌 Python 知识图谱引擎：支持 `/kg/custom` 精准三元组注入、`/documents/text` 与品牌护栏检索 `/query` |
+| PostgreSQL | `vision-postgres` | `5432` (`POSTGRES_PORT`) | `postgres:16-alpine` | 硬件参数库 `hardware_cameras`、可调权重表 `selection_weights` 与审计日志 `audit_logs` |
+| MCP Server | `vision-mcp-server` | `8000` (`MCP_SERVER_PORT`) | 本地构建 `./mcp_server` | FastMCP (`/mcp`) + FastAPI (`/health`, `/exports/*`) |
+| Admin Panel | `vision-admin-panel` | `8501` (`ADMIN_PANEL_PORT`) | 本地构建 `./admin_panel` | Streamlit 审计看板、AI 盲区诊断与一键反哺 LightRAG |
+
+本地默认访问地址（`HOST_IP=localhost`）：
+- LibreChat 对话与方案预览：http://localhost:3080
+- Sandpack Bundler：http://localhost:3090
+- Sandpack Static Preview：http://localhost:3091
+- LightRAG 可控引擎健康检查与图谱统计：http://localhost:9621/health 、http://localhost:9621/kg/stats
+- MCP 健康检查：http://localhost:8000/health
+- 方案导出下载前缀：http://localhost:8000/exports/<filename>
+- Streamlit 管理员后台：http://localhost:8501
+
+---
+
+## 四、MCP 工具与模块分工
+
+`mcp_server/server.py` 通过 Streamable HTTP（`http://mcp_server:8000/mcp`）暴露 4 个统一审计工具：
+1. `calc_vision_formula`：F01 确定性光学/几何计算（F02~F16 预留注册扩展）；
+2. `query_hardware_sql`：PostgreSQL 参数化查询 + 14 品牌护栏 + 规则打分，未命中返回“参数库未收录”；
+3. `search_knowledge_graph`：调用 LightRAG `/query`（`hybrid` 模式）进行知识图谱与向量混合检索；
+4. `render_and_export_solution`：一次生成单文件离线 HTML + `.docx` 方案书 + `.xlsx` BOM 清单并返回宿主机下载 URL。
+
+| 成员 | 负责模块 | 主要入口 |
+|---|---|---|
+| A：基础设施与前端底座 | Compose、离线 Sandpack、本地 Embedding、LibreChat UI 定制 | `docker-compose.yml`、`config/`、`embedding_service/`、`librechat/client/src/` |
+| B：确定性计算与硬件选型 | F01~F16 公式、SQL 查询与打分、品牌/档位护栏 | `mcp_server/formulas.py`、`mcp_server/selector.py`、`tests/` |
+| C：MCP 服务与方案导出 | MCP 工具注册与审计、HTML/Word/Excel 渲染 | `mcp_server/server.py`、`mcp_server/renderer.py`、`mcp_server/templates/` |
+| D：管理员看板与数据运营 | Streamlit 审计与反哺、CSV 批量入库、体检与评测脚本 | `admin_panel/app.py`、`scripts/` |
+
+公共规范见根目录 `AGENTS.md`（`CLAUDE.md` 与 `.cursor/rules/project-rules.mdc` 均指向该规范）。
+
+---
+
+## 五、私有 Git 仓库推送命令
+
+```bash
+# 确认 .env、volumes/、exports/、node_modules/ 等未被跟踪
+git status
+
+# 绑定私有远程并推送 main 与 dev 分支
 git remote add origin git@github.com:<你的组织或用户名>/vision-kb-system.git
 git push -u origin main
 git push -u origin dev
-```
-
-推送到私有仓库前确认 `git status` 中不包含 `.env`、`volumes/`、`exports/`、`raw_data/`（已由 `.gitignore` 忽略）。
-
-## 七、常用运维命令
-
-```bash
-docker compose ps
-docker compose logs -f --tail=100 librechat mcp_server
-docker compose up -d --build
-docker compose down
-# 进入 MCP 容器自测导出/工具
-docker compose exec mcp_server python -c "import server; print(server._health)"
 ```

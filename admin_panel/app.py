@@ -92,6 +92,8 @@ def push_to_lightrag(record: dict[str, Any]) -> tuple[bool, str]:
     api_key = os.getenv("LIGHTRAG_API_KEY")
     if api_key:
         headers["X-API-Key"] = api_key
+    record_id = record.get("id")
+    file_source = f"audit-log-{record_id}.txt" if record_id is not None else "admin-feedback-manual.txt"
     text_content = (
         f"问题：{record.get('question') or '未记录'}\n"
         f"工具：{record.get('tool_name')}\n"
@@ -102,9 +104,11 @@ def push_to_lightrag(record: dict[str, Any]) -> tuple[bool, str]:
         with httpx.Client(timeout=timeout) as client:
             response = client.post(
                 f"{base_url}/documents/text",
-                json={"text": text_content},
+                json={"text": text_content, "file_source": file_source},
                 headers=headers,
             )
+        if response.status_code == 409:
+            return True, "该记录已存在于 LightRAG 知识库队列中"
         response.raise_for_status()
         return True, "已推送到 LightRAG 入库队列"
     except httpx.TimeoutException:

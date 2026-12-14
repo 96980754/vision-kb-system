@@ -1,0 +1,9 @@
+lightrag-hku
+fastapi
+uvicorn
+openai
+httpx
+pydantic
+numpy
+networkx
+nano-vectordb

@@ -170,13 +170,31 @@ def _score_candidate(candidate: HardwareCandidate, query: HardwareQuery) -> Hard
     return HardwareCandidate(**{**asdict(candidate), "score": round(score, 4), "reasons": reasons})
 
 
+def _load_db_weights(engine: Engine, fallback: dict[str, float]) -> dict[str, float]:
+    """优先从 PostgreSQL selection_weights 表读取可调选型权重，失败时回退默认权重。"""
+    try:
+        with engine.connect() as conn:
+            rows = conn.execute(text("SELECT weight_key, weight_value FROM selection_weights")).fetchall()
+        if not rows:
+            return fallback
+        loaded = dict(fallback)
+        for key, value in rows:
+            loaded[str(key)] = float(value)
+        return loaded
+    except Exception:  # noqa: BLE001 - 权重表未初始化时优雅回退默认权重
+        return fallback
+
+
 def query_hardware(engine: Engine, query: HardwareQuery) -> SelectionResult:
     """执行参数化 SQL 查询并按规则权重排序，未命中统一返回“参数库未收录”。"""
     validation_error = validate_query(query)
     if validation_error is not None:
         return SelectionResult(status="invalid_query", message=validation_error)
 
-    sql, params = _build_sql(query)
+    active_weights = _load_db_weights(engine, query.weights)
+    effective_query = HardwareQuery(**{**asdict(query), "weights": active_weights})
+
+    sql, params = _build_sql(effective_query)
     statement = text(sql).bindparams(bindparam("allowed_brands", expanding=True))
     try:
         with engine.connect() as conn:
@@ -186,6 +204,6 @@ def query_hardware(engine: Engine, query: HardwareQuery) -> SelectionResult:
 
     if not rows:
         return SelectionResult(status="not_found", message=NOT_FOUND_MESSAGE)
-    candidates = [_score_candidate(_to_candidate(row), query) for row in rows]
+    candidates = [_score_candidate(_to_candidate(row), effective_query) for row in rows]
     candidates.sort(key=lambda item: (-item.score, item.model))
     return SelectionResult(status="ok", message="查询成功", candidates=candidates)

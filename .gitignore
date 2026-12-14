@@ -1,21 +1,30 @@
 # Secrets
 .env
 .env.local
+librechat/.env
+librechat/.env.*
+!librechat/.env.example
 *.pem
 *.key
 
-# Runtime data / volumes
-volumes/
-exports/
-raw_data/
-logs/
-data/
+# Runtime data / volumes (anchored so librechat/client/src/data/ is NEVER ignored)
+/volumes/
+/exports/
+/raw_data/
+/logs/
+/data/
+/librechat/logs/
+/librechat/uploads/
+/librechat/images/
+/librechat/data/
+/librechat/data-node/
+/librechat/meili_data*/
 *.sqlite
 *.db
 *.log
 
 # Python
-__pycache__/
+**/__pycache__/
 *.py[cod]
 *.pyo
 .pytest_cache/
@@ -25,15 +34,18 @@ __pycache__/
 venv/
 *.egg-info/
 
-# Node
-node_modules/
-dist/
+# Node & Frontend build artifacts (never ignore librechat/client/src)
+**/node_modules/
+/librechat/client/dist/
+/librechat/packages/*/dist/
+/librechat/.turbo/
+*.tsbuildinfo
 
 # OS / editor
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
+/.vscode/
 *.swp
 *.bak
 *.tmp

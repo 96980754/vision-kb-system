@@ -110,6 +110,8 @@ def audited(tool_name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]
                         missing = [str(item) for item in raw_missing]
                     summary = str(result.get("message") or result.get("status") or "ok")[:500]
                     solution_json = result.get("solution")
+                    if result.get("status") == "error":
+                        error_message = str(result.get("message") or "tool error")[:1000]
                 return result
             except Exception as exc:  # noqa: BLE001 - 对外统一返回结构化错误，不裸露堆栈
                 error_message = f"{type(exc).__name__}: {exc}"[:1000]

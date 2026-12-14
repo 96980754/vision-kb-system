@@ -2,16 +2,22 @@
 
 本规范对仓库内所有 AI 编程助手强制生效。生成、修改或重构任何代码前必须严格自检以下条款。
 
-## 1. 架构与目录边界（防越界、防冲突）
+## 1. 架构与目录边界（拆盒 vs 黑盒黄金定局）
 
-- **第三方组件黑盒原则**：LibreChat、Sandpack、LightRAG、PostgreSQL 均通过 `docker-compose.yml` 官方镜像运行，严禁将第三方开源项目源码拉入本仓库。
-- **模块职责隔离**（修改代码时只动目标模块，严禁顺手重构无关文件）：
+- **完全黑盒组件（绝不拉源码）**：PostgreSQL、MongoDB、Sandpack Bundler 与 Sandpack Static 100% 通过 `docker-compose.yml` 官方镜像运行，严禁将其源码拉入本仓库。
+- **LibreChat 源码修改边界（外科手术原则）**：
+  - 前端定制仅允许在 `librechat/client/src/` 下以最小侵入方式新增或局部修改 React 组件（如登录页品牌化、视觉参数快捷录入弹窗、导航栏管理员入口链接）。
+  - 严禁随意升级或删改 `librechat/package.json` 中的核心依赖版本；严禁修改 `librechat/api/` 底层 SSE 消息流、认证加密与 MCP 协议通信核心逻辑。
+  - 所有机器视觉业务计算、选型规则与文档生成逻辑必须 100% 留在 Python 服务层（`mcp_server/`、`rag_service/`）中，禁止将业务逻辑写进 LibreChat 的 Node.js 层。
+- **全自控 Python 核心服务边界（自由度 100%，修改代码时只动目标模块）**：
   - `mcp_server/server.py`：仅负责 MCP 工具注册、路由与 `audit_logs` 统一审计装饰器，不堆砌具体计算/SQL 细节。
   - `mcp_server/formulas.py`：仅存放 F01~F16 确定性几何与光学计算纯函数（无数据库依赖，易于独立单测）。
-  - `mcp_server/selector.py`：仅负责硬件参数 SQL 查询、配件兼容校验与加权打分排序。
-  - `mcp_server/templates/`：仅存放方案 HTML 模板与 docxtpl Word 母版。
-  - `admin_panel/`：独立的 Streamlit 管理员审计与知识反哺后台，通过数据库和 HTTP API 交互，严禁与 `mcp_server` 产生循环导入。
-  - `scripts/`：离线数据清洗导入与评测基准回归脚本。
+  - `mcp_server/selector.py`：仅负责硬件参数 SQL 查询、配件兼容校验与加权打分排序；选型权重统一存储在 PostgreSQL `selection_weights` 表，禁止将业务调权写死在 `.py` 中。
+  - `mcp_server/templates/`：仅存放方案 HTML 模板与 docxtpl Word 母版（Word 排版调整优先改母版而非硬编码）。
+  - `rag_service/`：通过 `pip install lightrag-hku` 内嵌可控的 Python 知识图谱引擎 + FastAPI，负责 `ainsert_custom_kg()` 精准三元组注入（`/kg/custom`）、文本入库（`/documents/text`）与带 14 品牌护栏/重排阈值钩子的混合检索（`/query`）。
+  - `embedding_service/`：独立的本地离线 OpenAI 兼容文本嵌入微服务，仅为 `rag_service` 提供 `/v1/embeddings` 能力。
+  - `admin_panel/`：独立的 Streamlit 管理员审计与知识反哺后台，通过数据库和 HTTP API 交互，严禁与 `mcp_server` / `rag_service` 产生循环导入。
+  - `scripts/`：离线数据清洗导入、全链路自动化体检与评测基准回归脚本。
 - 修改 `docker-compose.yml`、`config/init.sql` 或公共环境变量前，必须先向开发者说明影响范围。
 
 ## 2. 机器视觉业务铁律（一票否决红线）

@@ -45,6 +45,21 @@ CREATE TABLE IF NOT EXISTS hardware_cameras (
 CREATE INDEX IF NOT EXISTS idx_hardware_cameras_category
     ON hardware_cameras (category);
 
+-- 硬件选型权重配置表（数据库可配置，避免硬编码在 Python 业务代码中）
+CREATE TABLE IF NOT EXISTS selection_weights (
+    weight_key TEXT PRIMARY KEY,
+    weight_value NUMERIC(5, 3) NOT NULL CHECK (weight_value >= 0 AND weight_value <= 1),
+    description TEXT,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+INSERT INTO selection_weights (weight_key, weight_value, description) VALUES
+    ('resolution', 0.400, '分辨率满足度权重'),
+    ('fps',        0.200, '最大帧率权重'),
+    ('price',      0.200, '价格档位偏好权重（经济/主流/高端）'),
+    ('compat',     0.200, '接口与配件兼容性权重')
+ON CONFLICT (weight_key) DO NOTHING;
+
 INSERT INTO hardware_cameras (
     brand, model, category, sensor_format, pixel_size_um,
     resolution_w, resolution_h, max_fps, interface, lens_mount,

@@ -17,7 +17,11 @@ services:
       - vision_net
 
   librechat:
-    image: librechat/librechat:latest
+    build:
+      context: ./librechat
+      dockerfile: Dockerfile
+      args:
+        NODE_MAX_OLD_SPACE_SIZE: "4096"
     container_name: vision-librechat
     restart: unless-stopped
     ports:
@@ -35,16 +39,23 @@ services:
       SANDPACK_BUNDLER_URL: "http://${HOST_IP}:${SANDPACK_BUNDLER_PORT}"
       SANDPACK_STATIC_BUNDLER_URL: "http://${HOST_IP}:${SANDPACK_STATIC_PORT}"
       CONFIG_PATH: /app/librechat.yaml
+      SCHEDULES_SINGLE_PROCESS: "true"
     volumes:
       - ./config/librechat.yaml:/app/librechat.yaml:ro
       - ./volumes/librechat/images:/app/client/public/images
       - ./volumes/librechat/uploads:/app/uploads
       - ./volumes/librechat/logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1:$${PORT:-3080}/health || exit 1"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
     depends_on:
       librechat-mongodb:
         condition: service_healthy
       mcp_server:
-        condition: service_started
+        condition: service_healthy
     networks:
       - vision_net
 
@@ -71,6 +82,7 @@ services:
       - "${SANDPACK_STATIC_PORT}:80"
     volumes:
       - ./config/sandpack-preview:/usr/share/nginx/html:ro
+      - ./config/sandpack-static.conf:/etc/nginx/conf.d/default.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "wget --quiet --tries=1 --spider http://127.0.0.1/ || exit 1"]
       interval: 30s
@@ -80,37 +92,63 @@ services:
     networks:
       - vision_net
 
+  embedding:
+    build:
+      context: ./embedding_service
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL}"
+    container_name: vision-embedding
+    restart: unless-stopped
+    environment:
+      EMBEDDING_MODEL: "${EMBEDDING_MODEL}"
+      EMBEDDING_CACHE_DIR: /app/cache
+      EMBEDDING_HOST: 0.0.0.0
+      EMBEDDING_PORT: "8080"
+    volumes:
+      - ./volumes/embedding:/app/cache
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"]
+      interval: 20s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - vision_net
+
   lightrag:
-    image: ghcr.io/hkuds/lightrag:latest
+    build:
+      context: ./rag_service
+      args:
+        PIP_INDEX_URL: "${PIP_INDEX_URL}"
     container_name: vision-lightrag
     restart: unless-stopped
     ports:
       - "${LIGHTRAG_PORT}:9621"
     environment:
-      HOST: 0.0.0.0
-      PORT: "9621"
+      RAG_HOST: 0.0.0.0
+      RAG_PORT: "9621"
       WORKING_DIR: /app/data/rag_storage
-      INPUT_DIR: /app/data/inputs
-      LLM_BINDING: openai
-      LLM_MODEL: "${LLM_MODEL}"
-      LLM_BINDING_HOST: "${LLM_BASE_URL}"
-      LLM_BINDING_API_KEY: "${LLM_API_KEY}"
-      EMBEDDING_BINDING: openai
+      SUMMARY_LANGUAGE: Chinese
+      LLM_MODEL: "${LIGHTRAG_LLM_MODEL:-${LLM_MODEL}}"
+      LLM_BASE_URL: "${LLM_BASE_URL}"
+      LLM_API_KEY: "${LLM_API_KEY}"
       EMBEDDING_MODEL: "${EMBEDDING_MODEL}"
-      EMBEDDING_BINDING_HOST: "${EMBEDDING_BASE_URL}"
-      EMBEDDING_BINDING_API_KEY: "${EMBEDDING_API_KEY}"
+      EMBEDDING_BASE_URL: "${EMBEDDING_BASE_URL}"
+      EMBEDDING_API_KEY: "${EMBEDDING_API_KEY}"
       EMBEDDING_DIM: "${EMBEDDING_DIM}"
       LIGHTRAG_API_KEY: "${LIGHTRAG_API_KEY}"
-      WEBUI_TITLE: "机器视觉知识图谱"
     volumes:
       - ./volumes/lightrag/rag_storage:/app/data/rag_storage
       - ./volumes/lightrag/inputs:/app/data/inputs
+    depends_on:
+      embedding:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9621/health', timeout=3)"]
       interval: 20s
       timeout: 5s
       retries: 10
-      start_period: 40s
+      start_period: 30s
     networks:
       - vision_net
 
