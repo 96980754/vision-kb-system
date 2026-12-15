@@ -27,7 +27,7 @@ python3 scripts/smoke_test.py
 
 首次启动会自动完成：
 - 从 `./librechat/` 本地源码构建 LibreChat 镜像并挂载 `./config/librechat.yaml`；
-- 启动本地离线 `vision-embedding`（`BAAI/bge-small-zh-v1.5`，512 维，ONNX CPU 推理，模型缓存持久化在 `./volumes/embedding`）；
+- 启动本地离线 `vision-embedding`（`BAAI/bge-m3`，1024 维、8192 窗口，ONNX CPU 推理，模型缓存持久化在 `./volumes/embedding`；也可通过 `.env` 无缝切换商业 8k 窗口 Embedding API）；
 - 在 PostgreSQL 执行 `config/init.sql`，创建 `audit_logs` 与 `hardware_cameras` 示例表；
 - 构建 `mcp_server` / `admin_panel` 镜像并生成 Word 方案书母版；
 - 启动 MongoDB、本地 Sandpack Bundler、Sandpack Static Preview 与 LightRAG。
@@ -81,7 +81,7 @@ python3 scripts/smoke_test.py
 | MongoDB | `vision-mongodb` | 内部 `27017` | `mongo:7` | LibreChat 用户与会话存储（仅 `vision_net` 内部访问） |
 | Sandpack Bundler | `vision-sandpack-bundler` | `3090` (`SANDPACK_BUNDLER_PORT`) | `ghcr.io/librechat-ai/codesandbox-client/bundler:latest` | 离线 React/TS Artifacts 打包服务 |
 | Sandpack Static | `vision-sandpack-static` | `3091` (`SANDPACK_STATIC_PORT`) | `nginx:alpine` + `config/sandpack-static.conf` | 离线 HTML/SVG/Markdown 静态预览（支持相对重定向与 CORS） |
-| Local Embedding | `vision-embedding` | 内部 `8080` | 本地构建 `./embedding_service` | 本地离线 OpenAI 兼容 `/v1/embeddings`（`BAAI/bge-small-zh-v1.5`，512 维） |
+| Local Embedding | `vision-embedding` | 内部 `8080` | 本地构建 `./embedding_service` | 本地离线 OpenAI 兼容 `/v1/embeddings`（默认 `BAAI/bge-m3`，1024 维、8192 窗口；支持 `.env` 切换商业 8k Embedding API） |
 | LightRAG（可控引擎） | `vision-lightrag` | `9621` (`LIGHTRAG_PORT`) | 本地构建 `./rag_service` (`lightrag-hku`) | 内嵌 Python 知识图谱引擎：支持 `/kg/custom` 精准三元组注入、`/documents/text` 与品牌护栏检索 `/query` |
 | PostgreSQL | `vision-postgres` | `5432` (`POSTGRES_PORT`) | `postgres:16-alpine` | 硬件参数库 `hardware_cameras`、可调权重表 `selection_weights` 与审计日志 `audit_logs` |
 | MCP Server | `vision-mcp-server` | `8000` (`MCP_SERVER_PORT`) | 本地构建 `./mcp_server` | FastMCP (`/mcp`) + FastAPI (`/health`, `/exports/*`) |

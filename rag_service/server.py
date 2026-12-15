@@ -114,10 +114,13 @@ async def _embed_texts(texts: list[str]) -> np.ndarray:
 def _create_rag() -> LightRAG:
     working_dir = Path(os.getenv("WORKING_DIR", "/app/data/rag_storage"))
     working_dir.mkdir(parents=True, exist_ok=True)
-    dim = int(os.getenv("EMBEDDING_DIM", "512"))
+    dim = int(os.getenv("EMBEDDING_DIM", "1024"))
+    max_token_size = int(os.getenv("EMBEDDING_MAX_TOKEN_SIZE", "8192"))
+    chunk_token_size = int(os.getenv("CHUNK_TOKEN_SIZE", "700"))
+    chunk_overlap = int(os.getenv("CHUNK_OVERLAP_TOKEN_SIZE", "100"))
     embed_fn = EmbeddingFunc(
         embedding_dim=dim,
-        max_token_size=512,
+        max_token_size=max_token_size,
         func=_embed_texts,
         model_name=os.environ["EMBEDDING_MODEL"],
     )
@@ -126,6 +129,8 @@ def _create_rag() -> LightRAG:
         llm_model_func=_llm_func,
         llm_model_name=os.environ["LLM_MODEL"],
         embedding_func=embed_fn,
+        chunk_token_size=chunk_token_size,
+        chunk_overlap_token_size=chunk_overlap,
         addon_params={"language": os.getenv("SUMMARY_LANGUAGE", "Chinese")},
         cosine_better_than_threshold=float(os.getenv("COSINE_THRESHOLD", "0.2")),
     )
@@ -159,7 +164,9 @@ async def health() -> dict[str, Any]:
         "mode": "embedded-python-library",
         "llm_model": os.getenv("LLM_MODEL", ""),
         "embedding_model": os.getenv("EMBEDDING_MODEL", ""),
-        "embedding_dim": int(os.getenv("EMBEDDING_DIM", "512")),
+        "embedding_dim": int(os.getenv("EMBEDDING_DIM", "1024")),
+        "embedding_max_token_size": int(os.getenv("EMBEDDING_MAX_TOKEN_SIZE", "8192")),
+        "chunk_token_size": int(os.getenv("CHUNK_TOKEN_SIZE", "700")),
     }
 
 
