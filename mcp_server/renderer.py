@@ -24,90 +24,127 @@ from templates.init_word_template import create_word_template
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 
+BRAND_HINT = "标准品牌名（必须为 14 个标准品牌之一，未知留空 ''）：" + "、".join(ALLOWED_BRANDS)
+PRICE_TIER_HINT = "价格档位（仅允许：经济 / 主流 / 高端，未知留空 ''，严禁填具体金额）"
+
+
+def _normalize_brand(value: str) -> str:
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if cleaned in ALLOWED_BRANDS:
+        return cleaned
+    lowered = cleaned.lower()
+    for standard in ALLOWED_BRANDS:
+        zh_name, _, en_name = standard.partition("/")
+        if lowered in (zh_name.lower(), en_name.lower()):
+            return standard
+    raise ValueError("品牌必须使用参数库内 14 个标准品牌（中文名/英文名）")
+
+
+def _normalize_price_tier(value: str) -> str:
+    cleaned = value.strip().removesuffix("型")
+    if not cleaned:
+        return ""
+    if cleaned in ALLOWED_PRICE_TIERS:
+        return cleaned
+    raise ValueError("价格仅允许档位：经济/主流/高端")
+
+
 class FormulaSummary(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    formula_id: str
-    name: str = ""
-    result: float | None = None
-    unit: str = ""
-    message: str = ""
+    formula_id: str = Field(description="公式编号，如 F01")
+    name: str = Field(default="", description="公式名称，如 所需单边像素")
+    result: float | None = Field(default=None, description="计算结果数值")
+    unit: str = Field(default="", description="结果单位，如 pixel、mm")
+    message: str = Field(default="", description="简要推导说明或结论")
 
 
 class SelectedHardware(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    category: str = ""
-    brand: str = ""
-    model: str
-    reason: str = ""
-    price_tier: str = ""
-    drawing_path: str | None = None
+    category: str = Field(default="", description="硬件类别，如 工业相机、工业镜头、光源")
+    brand: str = Field(default="", description=BRAND_HINT)
+    model: str = Field(description="具体硬件型号（严禁编造，未收录则填 参数库未收录）")
+    reason: str = Field(default="", description="选型依据与匹配说明")
+    price_tier: str = Field(default="", description=PRICE_TIER_HINT)
+    drawing_path: str | None = Field(default=None, description="尺寸图相对路径，无则 null")
 
     @field_validator("brand")
     @classmethod
     def check_brand(cls, value: str) -> str:
-        if value and value not in ALLOWED_BRANDS:
-            raise ValueError("品牌必须使用参数库内 14 个标准品牌（中文名/英文名）")
-        return value
+        return _normalize_brand(value)
 
     @field_validator("price_tier")
     @classmethod
     def check_tier(cls, value: str) -> str:
-        if value and value not in ALLOWED_PRICE_TIERS:
-            raise ValueError("价格仅允许档位：经济/主流/高端")
-        return value
+        return _normalize_price_tier(value)
 
 
 class BomItem(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    category: str = "未分类"
-    brand: str = ""
-    model: str
-    quantity: int = Field(default=1, ge=1)
-    key_params: str = ""
-    price_tier: str = ""
-    drawing_path: str | None = None
-    note: str = ""
+    category: str = Field(default="未分类", description="硬件类别，如 工业相机、工业镜头、光源、视觉控制器")
+    brand: str = Field(default="", description=BRAND_HINT)
+    model: str = Field(description="具体型号名称")
+    quantity: int = Field(default=1, ge=1, description="数量（正整数）")
+    key_params: str = Field(default="", description="关键规格参数摘要")
+    price_tier: str = Field(default="", description=PRICE_TIER_HINT)
+    drawing_path: str | None = Field(default=None, description="尺寸图相对路径，无则 null")
+    note: str = Field(default="", description="备注说明")
 
     @field_validator("brand")
     @classmethod
     def check_brand(cls, value: str) -> str:
-        if value and value not in ALLOWED_BRANDS:
-            raise ValueError("品牌必须使用参数库内 14 个标准品牌（中文名/英文名）")
-        return value
+        return _normalize_brand(value)
 
     @field_validator("price_tier")
     @classmethod
     def check_tier(cls, value: str) -> str:
-        if value and value not in ALLOWED_PRICE_TIERS:
-            raise ValueError("价格仅允许档位：经济/主流/高端")
-        return value
+        return _normalize_price_tier(value)
 
 
 class OpticalLayout(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    fov_mm: float | None = None
-    working_distance_mm: float | None = None
-    min_defect_mm: float | None = None
-    oversampling_factor: float | None = None
-    notes: str = ""
+    fov_mm: float | None = Field(default=None, description="视野宽度 FOV（mm）")
+    working_distance_mm: float | None = Field(default=None, description="工作距离 WD（mm）")
+    min_defect_mm: float | None = Field(default=None, description="最小检测缺陷或特征尺寸（mm）")
+    oversampling_factor: float | None = Field(default=None, description="过采样系数（通常 2~5）")
+    notes: str = Field(default="", description="光学布局与打光说明")
 
 
 class SolutionPayload(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    title: str = Field(min_length=1)
-    customer: str = ""
-    summary: str = ""
-    requirements: list[str] = Field(default_factory=list)
-    formula_results: list[FormulaSummary] = Field(default_factory=list)
-    selected_hardware: list[SelectedHardware] = Field(default_factory=list)
-    bom: list[BomItem] = Field(default_factory=list)
-    layout: OpticalLayout = Field(default_factory=OpticalLayout)
-    notes: list[str] = Field(default_factory=list)
+    title: str = Field(min_length=1, description="方案书标题，如 2D 金属电源外壳表面划痕检测视觉方案")
+    customer: str = Field(default="", description="客户或产线名称")
+    summary: str = Field(default="", description="方案核心概述（2~4 句话）")
+    requirements: list[str] = Field(
+        default_factory=list,
+        description="检测需求条目列表（字符串数组，禁止嵌套对象）",
+    )
+    formula_results: list[FormulaSummary] = Field(
+        default_factory=list,
+        description="光学/几何公式计算结果列表",
+    )
+    selected_hardware: list[SelectedHardware] = Field(
+        default_factory=list,
+        description="推荐硬件选型明细列表",
+    )
+    bom: list[BomItem] = Field(
+        default_factory=list,
+        description="硬件 BOM 清单列表",
+    )
+    layout: OpticalLayout = Field(
+        default_factory=OpticalLayout,
+        description="光学参数与工作距离布局信息",
+    )
+    notes: list[str] = Field(
+        default_factory=list,
+        description="注意事项、风险提示或参数库未收录说明列表（字符串数组）",
+    )
 
 
 def _export_dir() -> Path:
@@ -244,9 +281,9 @@ def render_solution(payload: SolutionPayload) -> dict[str, Any]:
     render_xlsx(payload, xlsx_path)
     return {
         "status": "ok",
-        "message": "方案已生成并导出",
+        "message": "方案已生成并导出（支持右侧实时预览与 Word/Excel 下载）",
+        "title": payload.title,
         "generated_at": generated_at,
-        "html": html,
         "html_url": _public_url(html_path.name),
         "docx_url": _public_url(docx_path.name),
         "xlsx_url": _public_url(xlsx_path.name),

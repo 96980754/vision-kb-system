@@ -56,6 +56,7 @@ import EditContentParts from './EditContentParts';
 import { EmptyText, AgentUpdate } from './Parts';
 import ApprovalProvider from './ApprovalContext';
 import Sources from '~/components/Web/Sources';
+import { VisionSolutionCards } from '~/components/VisionSolutionPreview';
 import ToolCallGroup from './ToolCallGroup';
 import { blocksLiveFold } from './live';
 import Part from './Part';
@@ -1641,6 +1642,13 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                     />
                   </SoleToolContext.Provider>
                 </MCPAppSuppressionContext.Provider>
+              )}
+              {!props.edit && (
+                <VisionSolutionCards
+                  content={props.content}
+                  isSubmitting={props.isSubmitting}
+                  conversationId={conversationId}
+                />
               )}
             </SubagentAttachmentsContext.Provider>
           </ToolDisclosureContext.Provider>

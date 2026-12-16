@@ -884,8 +884,8 @@ const ChatForm = memo(function ChatForm({
           anchorRef={composerBoxRef}
           showTools={showTools}
           isSubmitting={isSubmitting}
-          showSpeech={SpeechToText}
-          speechDisabled={speechDisabled}
+          showSpeech={false}
+          speechDisabled={true}
           dictation={dictation}
           approvalSlot={approvalSlot}
           actionSlot={actionSlot}
@@ -895,7 +895,6 @@ const ChatForm = memo(function ChatForm({
           <ToolDialogs />
         </Suspense>
       </BadgeRowProvider>
-      {TextToSpeech && automaticPlayback && <AutoPlayAudio index={index} />}
     </ComposerFrame>
   );
 });

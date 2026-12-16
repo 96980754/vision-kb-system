@@ -103,7 +103,7 @@ export const localeAliases: Record<string, SupportedLocale> = {
 /** A requested language (`de-DE`, `zh_TW`, `pt`) to the supported locale the app loads. */
 export function resolveLocale(requested?: string | null): SupportedLocale {
   if (!requested) {
-    return 'en';
+    return 'zh-Hans';
   }
 
   const normalized = requested.replace(/_/g, '-').toLowerCase();

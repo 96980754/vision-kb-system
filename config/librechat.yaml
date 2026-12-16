@@ -4,11 +4,55 @@ version: 1.3.19
 cache: true
 
 interface:
-  customWelcome: '机器视觉智能问答与选型系统：输入检测需求，获取确定性光学计算、硬件选型与可下载视觉方案书。'
-  # 默认把 Artifacts（本地离线 Sandpack 渲染）与 MCP 工具固定到输入栏
+  # 简洁主标题（副标题与快捷场景芯片由 Landing.tsx 渲染）
+  customWelcome: '机器视觉智能选型助手'
+  landingHeading: 'entity'
+  # 隐藏 C2 吉祥物、C3 页脚与 LibreChat 版本构建信息
+  mascot: false
+  landingFooter: false
+  buildInfo: false
+  # 顶部与侧栏裁剪（按团队确认清单）
+  modelSelect: true
+  presets: false
+  multiConvo: false
+  temporaryChat: false
+  parameters: false
+  memories: false
+  schedules: false
+  bookmarks: true
+  sharedLinks: false
+  marketplace:
+    use: false
+  # 智能体构建器后端开启，前端仅对 ADMIN 角色展示
+  agents:
+    use: true
+    create: true
+    share: false
+    public: false
+  # 保留技能面板与提示词库，便于甲方后续调优
+  skills:
+    use: true
+    create: true
+    share: false
+    public: false
+  prompts:
+    use: true
+    create: true
+    share: false
+    public: false
+  # 后台固定挂载 vision-kb MCP，隐藏前端 MCP 配置入口
+  mcpServers:
+    use: true
+    create: false
+    share: false
+    public: false
+  # 关闭离线内网不可用的工具（D4 联网搜索 / D5 代码解释器 / D6 自带文件检索）
+  webSearch: false
+  runCode: false
+  fileSearch: false
+  # 默认固定离线 Artifacts 方案预览工具
   defaultPinnedTools:
     - 'artifacts'
-    - 'mcp'
 
 # 自定义 OpenAI 兼容商业模型端点；apiKey / baseURL 支持 ${ENV_VAR} 展开
 endpoints:
@@ -17,12 +61,12 @@ endpoints:
       apiKey: '${LLM_API_KEY}'
       baseURL: '${LLM_BASE_URL}'
       models:
-        # fetch: true 会通过 ${LLM_BASE_URL}/models 自动拉取模型列表
-        default: ['deepseek-v4-pro']
+        # 默认优先使用高速 deepseek-flash，避免长时间深度推理导致上游长连接中断；保留 deepseek-v4-pro 可手动切换
+        default: ['deepseek-flash', 'deepseek-v4-pro']
         fetch: true
       titleConvo: true
-      titleModel: 'deepseek-v4-pro'
-      modelDisplayLabel: 'VisionKB 商业大模型'
+      titleModel: 'deepseek-flash'
+      modelDisplayLabel: '视觉大模型'
 
 # 允许 LibreChat 访问内部网络中的 MCP 容器（主机名 + 端口精确放行）
 mcpSettings:

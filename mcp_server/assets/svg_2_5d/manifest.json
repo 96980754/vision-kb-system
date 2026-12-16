@@ -1,0 +1,18 @@
+{
+  "version": "1.0",
+  "description": "机器视觉 2.5D（等轴测 Isometric）离线矢量元件库清单，供 mcp_server/svg_diagrams.py 组合拼装整体布局图与光路图",
+  "categories": ["cameras", "lenses", "lights", "mechanics", "workpieces"],
+  "assets": [
+    {
+      "id": "area_camera_iso",
+      "name": "2.5D 面阵工业相机（示例元件）",
+      "category": "cameras",
+      "file": "cameras/area_camera_iso.svg",
+      "viewBox": "0 0 120 100",
+      "anchors": {
+        "lens_mount": [60, 86],
+        "cable_port": [60, 14]
+      }
+    }
+  ]
+}

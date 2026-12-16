@@ -3,7 +3,8 @@ import { HatGlasses } from 'lucide-react';
 import { easings } from '@react-spring/web';
 import { EModelEndpoint } from 'librechat-data-provider';
 import { BirthdayIcon, TooltipAnchor, SplitText, useRemScale } from '@librechat/client';
-import { useChatContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
+import { useChatContext, useChatFormContext, useAgentsMapContext, useAssistantsMapContext } from '~/Providers';
+import { VISION_QUICK_SCENARIOS } from '~/components/VisionParamModal/VisionParamModal';
 import Description, { isHtmlDescription } from '~/components/ui/Description';
 import { useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import { getIconEndpoint, getEntity, getModelSpec } from '~/utils';
@@ -39,6 +40,7 @@ function getTextSizeClass(text: string | undefined | null) {
 
 export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: boolean }) {
   const { conversation } = useChatContext();
+  const formMethods = useChatFormContext();
   const agentsMap = useAgentsMapContext();
   const assistantMap = useAssistantsMapContext();
   const { data: startupConfig } = useGetStartupConfig();
@@ -241,6 +243,37 @@ export default function Landing({ centerFormOnLanding }: { centerFormOnLanding: 
               : `animate-fadeIn mt-4 max-w-md text-center text-sm font-normal ${isTemporary ? 'text-text-secondary' : 'text-text-primary'}`
           }
         />
+        {!description && !isTemporary && (
+          <div className="animate-fadeIn mt-3 flex max-w-2xl flex-col items-center gap-4 px-2">
+            <p className="text-text-secondary text-center text-sm">
+              确定性光学计算 · 14 品牌参数库选型 · 多工位离线方案生成
+            </p>
+            <div className="grid w-full grid-cols-1 gap-2 sm:grid-cols-2">
+              {VISION_QUICK_SCENARIOS.map((item) => (
+                <button
+                  key={item.label}
+                  type="button"
+                  onClick={() => {
+                    formMethods.setValue('text', item.prompt, {
+                      shouldValidate: true,
+                      shouldDirty: true,
+                    });
+                    requestAnimationFrame(() => {
+                      const el = document.getElementById('prompt-textarea') as HTMLTextAreaElement | null;
+                      el?.focus();
+                    });
+                  }}
+                  className="border-border-light bg-surface-secondary/70 hover:bg-surface-hover group flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-all"
+                >
+                  <span className="text-text-primary text-xs font-medium">{item.label}</span>
+                  <span className="bg-surface-tertiary text-text-secondary shrink-0 rounded-full px-2 py-0.5 text-[11px]">
+                    {item.tag}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {selectedAgent && !isTemporary && (
           <AgentContact
             agent={selectedAgent}

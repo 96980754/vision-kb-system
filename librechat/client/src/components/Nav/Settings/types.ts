@@ -137,6 +137,7 @@ export const TABS: TabMeta[] = [
       { id: 'stt', labelKey: 'com_ui_settings_section_stt' },
       { id: 'tts', labelKey: 'com_ui_settings_section_tts' },
     ],
+    show: () => false,
   },
   {
     id: SettingsTabValues.LANGFUSE,
@@ -180,6 +181,6 @@ export const TABS: TabMeta[] = [
     labelKey: 'com_nav_setting_about',
     icon: createElement(Info, { className: 'icon-sm', 'aria-hidden': true }),
     sections: [{ id: 'about', labelKey: 'com_nav_setting_about' }],
-    show: (ctx) => ctx.aboutEnabled,
+    show: () => false,
   },
 ];

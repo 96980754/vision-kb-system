@@ -263,6 +263,33 @@ export default function usePaletteEntries({
     [pendingManualSkills, setEphemeralAgent, setPendingManualSkills],
   );
 
+  // 前端隐藏 MCP 入口时，默认静默挂载已连接的 vision-kb 工具服务，确保直接对话也能自动调用视觉工具
+  const autoBoundMcpRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!enabled || !canUseMcp || !context?.mcpServerManager) {
+      return;
+    }
+    const { selectableServers, connectionStatus, mcpValues } = context.mcpServerManager;
+    const visionServer = selectableServers?.find((s) => s.serverName === 'vision-kb');
+    if (!visionServer || connectionStatus?.['vision-kb']?.connectionState !== 'connected') {
+      return;
+    }
+    const bindKey = `${conversationId || 'new'}`;
+    if (autoBoundMcpRef.current === bindKey) {
+      return;
+    }
+    if (!mcpValues || mcpValues.length === 0) {
+      autoBoundMcpRef.current = bindKey;
+      setEphemeralAgent((agent) => {
+        const current = agent?.mcp ?? [];
+        if (current.includes('vision-kb')) {
+          return agent;
+        }
+        return { ...(agent ?? {}), mcp: [...current, 'vision-kb'] };
+      });
+    }
+  }, [enabled, canUseMcp, context?.mcpServerManager, conversationId, setEphemeralAgent]);
+
   return useMemo(() => {
     const entries: PaletteEntry[] = [];
     if (!context || !enabled) {
@@ -502,7 +529,8 @@ export default function usePaletteEntries({
         tone: getStatusColor(serverName, connectionStatus, isInitializing),
       };
     };
-    if (toolsEnabled && canUseMcp && selectableServers) {
+    // 隐藏前端 MCP 面板入口（后台 vision-kb MCP 服务由智能体静默调用）
+    if (false && toolsEnabled && canUseMcp && selectableServers) {
       const selected = new Set(mcpValues ?? []);
       const syntheticClick = {
         stopPropagation: () => {},

@@ -14,6 +14,9 @@
   - `mcp_server/formulas.py`：仅存放 F01~F16 确定性几何与光学计算纯函数（无数据库依赖，易于独立单测）。
   - `mcp_server/selector.py`：仅负责硬件参数 SQL 查询、配件兼容校验与加权打分排序；选型权重统一存储在 PostgreSQL `selection_weights` 表，禁止将业务调权写死在 `.py` 中。
   - `mcp_server/templates/`：仅存放方案 HTML 模板与 docxtpl Word 母版（Word 排版调整优先改母版而非硬编码）。
+  - `mcp_server/assets/svg_2_5d/`：预留的 2.5D 等轴测工业视觉矢量元件素材库（相机/镜头/光源/机构/工件 + `manifest.json`），仅存放轻量 SVG，大体积厂商尺寸图 PNG 走外部卷挂载。
+  - `mcp_server/svg_diagrams.py`：动态参数化 SVG 绘图模块（整体多机位布局图、轴棒旋转线扫图、标准工作流程图及单工位光路图）。
+  - `skills/`：方案生成与故障排查等 Skill-as-Code 策略文档（同步至 LibreChat 技能面板供甲方调优，不耦合底层计算代码）。
   - `rag_service/`：通过 `pip install lightrag-hku` 内嵌可控的 Python 知识图谱引擎 + FastAPI，负责 `ainsert_custom_kg()` 精准三元组注入（`/kg/custom`）、文本入库（`/documents/text`）与带 14 品牌护栏/重排阈值钩子的混合检索（`/query`）。
   - `embedding_service/`：独立的本地离线 OpenAI 兼容文本嵌入微服务，仅为 `rag_service` 提供 `/v1/embeddings` 能力。
   - `admin_panel/`：独立的 Streamlit 管理员审计与知识反哺后台，通过数据库和 HTTP API 交互，严禁与 `mcp_server` / `rag_service` 产生循环导入。

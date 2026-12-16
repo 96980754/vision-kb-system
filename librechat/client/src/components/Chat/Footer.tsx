@@ -92,14 +92,11 @@ function Footer({ className, startupConfig, configuredOnly = false }: FooterProp
   );
 
   const configuredFooter = typeof config?.customFooter === 'string' ? config.customFooter : null;
-  /** The generic disclaimer is the part a conversation drops; the operator's own footer is not. */
-  const genericFooter = configuredOnly
-    ? ''
-    : '[LibreChat ' +
-      Constants.VERSION +
-      '](https://librechat.ai) - ' +
-      localize('com_ui_latest_footer');
-  const mainContent = configuredFooter ?? genericFooter;
+  // C3: 彻底隐藏默认 LibreChat 页脚与外链；仅当显式配置了非空 customFooter 时才渲染
+  const mainContent = configuredFooter?.trim() ? configuredFooter : '';
+  if (!mainContent && !privacyPolicyRender && !termsOfServiceRender) {
+    return null;
+  }
   const mainContentParts = mainContent === '' ? [] : mainContent.split('|');
 
   const mainContentRender = mainContentParts.map((text, index) => (

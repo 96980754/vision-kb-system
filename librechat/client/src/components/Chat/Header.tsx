@@ -138,26 +138,17 @@ function Header({
       <div className={cn('flex shrink-0 items-center gap-2', hiddenBehindNav)}>
         {showTemporaryChat && <TemporaryChatIndicator />}
         {!isNewChat && <NewChat className={isSmallScreen ? undefined : 'hidden'} />}
-        {!isNewChat && parentConversationId == null && (
-          <BackgroundTasksButton
-            key={routeConversationId}
-            conversationId={routeConversationId}
-            isSubmitting={isSubmitting}
-          />
-        )}
-        {/* Avoid mounting a second action tree on desktop startup. Once visited, retain it
-            so resizing does not discard dialogs opened from the mobile menu. */}
+        {/* B7: 隐藏后台任务与调用链调试追踪按钮 */}
         {(isSmallScreen || hasShownMobileMenu) && (
           <HeaderMenu
             startupConfig={startupConfig}
-            trace={trace}
+            trace={{ ...trace, show: false }}
             readOnly={readOnly}
             pullRequestConversationId={showPullRequest ? routeConversationId : undefined}
             className={isSmallScreen ? undefined : 'hidden'}
           />
         )}
         <div className={cn('items-center gap-2', isSmallScreen ? 'hidden' : 'flex')}>
-          {trace.show && <TraceButton onClick={trace.open} />}
           <ExportAndShareMenu
             isSharedButtonEnabled={startupConfig?.sharedLinksEnabled ?? false}
             readOnly={readOnly}

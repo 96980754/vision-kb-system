@@ -3,6 +3,7 @@ import { initReactI18next } from 'react-i18next';
 import type { SupportedLocale } from './resolve';
 import { resolveLocale, supportedLocales } from './resolve';
 import translationEn from './en/translation.json';
+import translationZhHans from './zh-Hans/translation.json';
 
 export { supportedLocales };
 export type { SupportedLocale };
@@ -13,6 +14,7 @@ export type TranslationResource = Record<string, string>;
 
 export const resources = {
   en: { translation: translationEn },
+  'zh-Hans': { translation: translationZhHans },
 } as const;
 
 const localeLoaders: Record<
@@ -64,10 +66,10 @@ const localeLoaders: Record<
   'zh-Hant': () => import('./zh-Hant/translation.json'),
 };
 
-const loadedLocales = new Set<SupportedLocale>(['en']);
+const loadedLocales = new Set<SupportedLocale>(['en', 'zh-Hans']);
 const loadingLocales: Partial<Record<SupportedLocale, Promise<SupportedLocale>>> = {};
 let languageRequestId = 0;
-let latestRequestedLocale: SupportedLocale = 'en';
+let latestRequestedLocale: SupportedLocale = 'zh-Hans';
 
 function readCookie(name: string) {
   if (typeof document === 'undefined') {
@@ -115,7 +117,7 @@ export function normalizeLocale(locale?: string | null): SupportedLocale {
 export function detectInitialLanguage() {
   const cookieLang = readCookie('lang');
   const storedLang = readStoredLanguage();
-  return normalizeLocale(cookieLang || storedLang || getNavigatorLanguage());
+  return normalizeLocale(cookieLang || storedLang || 'zh-Hans');
 }
 
 export async function ensureLocale(locale?: string | null): Promise<SupportedLocale> {
@@ -183,12 +185,12 @@ export function syncDocumentLanguage(locale: SupportedLocale) {
 }
 
 export const i18nInitPromise = i18n.use(initReactI18next).init({
-  lng: 'en',
+  lng: 'zh-Hans',
   fallbackLng: {
-    'zh-TW': ['zh-Hant', 'en'],
-    'zh-HK': ['zh-Hant', 'en'],
+    'zh-TW': ['zh-Hant', 'zh-Hans', 'en'],
+    'zh-HK': ['zh-Hant', 'zh-Hans', 'en'],
     zh: ['zh-Hans', 'en'],
-    default: ['en'],
+    default: ['zh-Hans', 'en'],
   },
   fallbackNS: defaultNS,
   ns: [defaultNS],

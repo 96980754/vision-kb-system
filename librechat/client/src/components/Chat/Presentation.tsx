@@ -13,6 +13,10 @@ import DragDropWrapper from '~/components/Chat/Input/Files/DragDropWrapper';
 import UndockedArtifacts from '~/components/Artifacts/UndockedArtifacts';
 import { artifactsUndocked } from '~/components/Artifacts/state';
 import { EditorProvider, ArtifactsProvider } from '~/Providers';
+import {
+  activeVisionSolutionAtom,
+  VisionSolutionPanel,
+} from '~/components/VisionSolutionPreview';
 import { SidePanelGroup } from '~/components/SidePanel';
 import AppChatSurface from '~/components/Chat/Surface';
 import { useGetStartupConfig } from '~/data-provider';
@@ -54,14 +58,19 @@ export default function Presentation({
   const selectedSubagent = useAtomValue(activeSubagentPanel);
   const setSelectedSubagent = useSetAtom(activeSubagentPanel);
   const resetSelectedSubagent = useCallback(() => setSelectedSubagent(null), [setSelectedSubagent]);
+  const activeVisionSolution = useAtomValue(activeVisionSolutionAtom);
+  const setActiveVisionSolution = useSetAtom(activeVisionSolutionAtom);
   const previousConversationIdRef = useRef<string | null>(null);
+  const previousArtifactIdRef = useRef<string | null>(null);
 
   useArtifactsRegistryLifetime(conversationId);
 
   useEffect(
-    () => () =>
-      setSelectedSubagent((current) => (current?.host === 'conversation' ? null : current)),
-    [setSelectedSubagent],
+    () => () => {
+      setSelectedSubagent((current) => (current?.host === 'conversation' ? null : current));
+      setActiveVisionSolution(null);
+    },
+    [setSelectedSubagent, setActiveVisionSolution],
   );
 
   useEffect(() => {
@@ -70,8 +79,19 @@ export default function Presentation({
     previousConversationIdRef.current = next;
     if (previous != null && previous !== next) {
       setSelectedSubagent((current) => (current?.durable == null ? null : current));
+      if (previous !== 'new') {
+        setActiveVisionSolution(null);
+      }
     }
-  }, [conversationId, setSelectedSubagent]);
+  }, [conversationId, setSelectedSubagent, setActiveVisionSolution]);
+
+  useEffect(() => {
+    const previous = previousArtifactIdRef.current;
+    previousArtifactIdRef.current = currentArtifactId;
+    if (currentArtifactId != null && currentArtifactId !== previous) {
+      setActiveVisionSolution(null);
+    }
+  }, [currentArtifactId, setActiveVisionSolution]);
 
   const { data: startupConfig, isSuccess: hasStartupConfig } = useGetStartupConfig();
 
@@ -128,9 +148,17 @@ export default function Presentation({
     );
   }, [conversationId, selectedSubagent]);
 
+  const visionPreviewElement = useMemo(() => {
+    if (activeVisionSolution == null) {
+      return null;
+    }
+    return <VisionSolutionPanel />;
+  }, [activeVisionSolution]);
+
   /* Undocked, the pane renders into its own window: the side panel gives its
    * width back to the conversation instead of holding an empty column. */
-  const panelElement = (isUndocked ? null : artifactsElement) ?? subagentElement;
+  const panelElement =
+    visionPreviewElement ?? (isUndocked ? null : artifactsElement) ?? subagentElement;
 
   return (
     <DragDropWrapper className="bg-surface-canvas relative flex w-full grow overflow-hidden">

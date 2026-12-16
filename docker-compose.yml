@@ -35,6 +35,7 @@ services:
       DOMAIN_CLIENT: "http://${HOST_IP}:${LIBRECHAT_PORT}"
       DOMAIN_SERVER: "http://${HOST_IP}:${LIBRECHAT_PORT}"
       APP_TITLE: "${APP_TITLE}"
+      CUSTOM_FOOTER: ""
       # 浏览器 iframe 直接请求宿主机地址，严禁填写 Docker 内部容器名
       SANDPACK_BUNDLER_URL: "http://${HOST_IP}:${SANDPACK_BUNDLER_PORT}"
       SANDPACK_STATIC_BUNDLER_URL: "http://${HOST_IP}:${SANDPACK_STATIC_PORT}"

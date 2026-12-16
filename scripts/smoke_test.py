@@ -304,19 +304,32 @@ def check_mcp_and_postgres(host: str, port: str) -> list[CheckResult]:
         "notes": ["离线自包含渲染验收"],
     }
     exported = mcp_call(mcp_url, "render_and_export_solution", {"solution": solution})
-    html_text = exported.get("html", "")
-    no_cdn = not any(marker in html_text.lower() for marker in ("http://", "https://", "cdn.", "unpkg", "jsdelivr"))
     dl_statuses: dict[str, int] = {}
+    html_text = ""
+    html_inline_ok = False
     for key in ("html_url", "docx_url", "xlsx_url"):
         url = exported.get(key, "")
-        c, _, body = http_request(url) if url else (0, {}, b"")
+        c, hdrs, body = http_request(url) if url else (0, {}, b"")
         dl_statuses[key] = c if len(body) > 100 else 0
-    export_ok = exported.get("status") == "ok" and no_cdn and all(v == 200 for v in dl_statuses.values())
+        if key == "html_url" and c == 200:
+            html_text = body.decode("utf-8", "replace")
+            disp = (hdrs.get("Content-Disposition") or hdrs.get("content-disposition") or "").lower()
+            html_inline_ok = "attachment" not in disp
+    no_cdn = bool(html_text) and not any(
+        marker in html_text.lower() for marker in ("http://", "https://", "cdn.", "unpkg", "jsdelivr")
+    )
+    export_ok = (
+        exported.get("status") == "ok"
+        and "html" not in exported
+        and html_inline_ok
+        and no_cdn
+        and all(v == 200 for v in dl_statuses.values())
+    )
     results.append(
         CheckResult(
             "MCP render_and_export_solution + 导出下载",
             export_ok,
-            f"status={exported.get('status')}, no_cdn={no_cdn}, downloads={dl_statuses}",
+            f"status={exported.get('status')}, inline_html={html_inline_ok}, no_cdn={no_cdn}, downloads={dl_statuses}",
         )
     )
     return results

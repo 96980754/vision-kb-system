@@ -18,9 +18,10 @@ from typing import Any, Callable
 import httpx
 import uvicorn
 from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastmcp import FastMCP
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine, create_engine, text
 
 from formulas import FormulaResult, calculate_formula, catalog
@@ -42,12 +43,22 @@ def _get_engine() -> Engine | None:
     return _ENGINE
 
 
+def _json_default(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump()
+    return str(value)
+
+
 def _extract_question(args: dict[str, Any]) -> str | None:
     for key in ("question", "query"):
         value = args.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()[:2000]
     solution = args.get("solution")
+    if isinstance(solution, BaseModel):
+        title = getattr(solution, "title", None)
+        if isinstance(title, str):
+            return title[:2000]
     if isinstance(solution, dict):
         title = solution.get("title")
         if isinstance(title, str):
@@ -71,10 +82,10 @@ def _write_audit(
     params = {
         "question": _extract_question(args),
         "tool_name": tool_name,
-        "tool_args": json.dumps(args, ensure_ascii=False, default=str),
+        "tool_args": json.dumps(args, ensure_ascii=False, default=_json_default),
         "missing_fields": json.dumps(missing_fields, ensure_ascii=False),
         "result_summary": result_summary,
-        "solution_json": json.dumps(solution_json, ensure_ascii=False, default=str)
+        "solution_json": json.dumps(solution_json, ensure_ascii=False, default=_json_default)
         if solution_json is not None
         else None,
         "error_message": error_message,
@@ -110,6 +121,12 @@ def audited(tool_name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]
                         missing = [str(item) for item in raw_missing]
                     summary = str(result.get("message") or result.get("status") or "ok")[:500]
                     solution_json = result.get("solution")
+                    if solution_json is None and tool_name == "render_and_export_solution" and result.get("status") == "ok":
+                        raw_solution = kwargs.get("solution")
+                        if isinstance(raw_solution, BaseModel):
+                            solution_json = raw_solution.model_dump()
+                        elif isinstance(raw_solution, dict):
+                            solution_json = raw_solution
                     if result.get("status") == "error":
                         error_message = str(result.get("message") or "tool error")[:1000]
                 return result
@@ -224,22 +241,23 @@ def search_knowledge_graph(question: str, mode: str = "hybrid", top_k: int = 8) 
 
 @mcp.tool()
 @audited("render_and_export_solution")
-def render_and_export_solution(solution: dict[str, Any]) -> dict[str, Any]:
-    """接收结构化方案 JSON，生成离线自包含 HTML 方案书、.docx 方案书与 .xlsx BOM 表并返回下载 URL。"""
-    if not isinstance(solution, dict):
-        return {"status": "invalid_solution", "message": "方案参数必须为结构化 JSON 对象"}
-    try:
-        payload = SolutionPayload.model_validate(solution)
-    except ValidationError as exc:
-        fields = [".".join(str(part) for part in err["loc"]) for err in exc.errors()]
-        return {
-            "status": "invalid_solution",
-            "message": "方案 JSON 校验失败: " + "; ".join(fields),
-            "missing_fields": fields,
-        }
-    exported = render_solution(payload)
-    exported["solution"] = payload.model_dump()
-    return exported
+def render_and_export_solution(solution: SolutionPayload) -> dict[str, Any]:
+    """接收结构化方案 SolutionPayload，生成离线自包含 HTML 方案书、.docx 方案书与 .xlsx BOM 表并返回紧凑预览/下载链接。"""
+    if isinstance(solution, SolutionPayload):
+        payload = solution
+    elif isinstance(solution, dict):
+        try:
+            payload = SolutionPayload.model_validate(solution)
+        except ValidationError as exc:
+            fields = [".".join(str(part) for part in err["loc"]) for err in exc.errors()]
+            return {
+                "status": "invalid_solution",
+                "message": "方案 JSON 校验失败: " + "; ".join(fields),
+                "missing_fields": fields,
+            }
+    else:
+        return {"status": "invalid_solution", "message": "方案参数必须为结构化 SolutionPayload 对象"}
+    return render_solution(payload)
 
 
 async def _health() -> dict[str, Any]:
@@ -257,18 +275,26 @@ async def _health() -> dict[str, Any]:
 
 mcp_http_app = mcp.http_app(path="/mcp", transport="streamable-http")
 api = FastAPI(title="Vision KB MCP Server", lifespan=mcp_http_app.lifespan)
+api.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "OPTIONS"],
+    allow_headers=["*"],
+)
 api.add_api_route("/health", _health, methods=["GET"])
 
 
 @api.get("/exports/{filename}")
 def download_export(filename: str) -> FileResponse:
-    """静态导出文件下载（目录穿越防护）。"""
+    """静态导出文件访问（HTML 内联渲染供右侧 iframe 预览，DOCX/XLSX 附件下载，带目录穿越防护）。"""
     if "/" in filename or "\\" in filename or ".." in filename:
         raise HTTPException(status_code=400, detail="非法文件名")
     export_dir = Path(os.getenv("EXPORT_DIR", "exports")).resolve()
     target = (export_dir / filename).resolve()
     if export_dir not in target.parents or not target.is_file():
         raise HTTPException(status_code=404, detail="导出文件不存在")
+    if target.suffix.lower() == ".html":
+        return FileResponse(str(target), media_type="text/html; charset=utf-8")
     return FileResponse(str(target), filename=filename)
 
 
