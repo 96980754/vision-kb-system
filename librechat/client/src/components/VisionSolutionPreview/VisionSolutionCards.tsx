@@ -174,6 +174,17 @@ const VisionSolutionCardItem = memo(
 
 VisionSolutionCardItem.displayName = 'VisionSolutionCardItem';
 
+/** 记录最近处于流式生成中的会话时间戳，防止 final 事件导致消息重挂载时漏掉自动弹出右侧预览 */
+const RECENT_SUBMIT_TTL_MS = 6000;
+const recentSubmitByConvo = new Map<string, number>();
+const autoOpenedIds = new Set<string>();
+
+function isRecentlySubmitting(conversationId?: string | null): boolean {
+  const key = conversationId || 'new';
+  const last = recentSubmitByConvo.get(key) ?? recentSubmitByConvo.get('new');
+  return last != null && Date.now() - last <= RECENT_SUBMIT_TTL_MS;
+}
+
 const VisionSolutionCards = memo(
   ({ content, isSubmitting = false, conversationId }: VisionSolutionCardsProps) => {
     const [activeSolution, setActiveSolution] = useAtom(activeVisionSolutionAtom);
@@ -186,10 +197,22 @@ const VisionSolutionCards = memo(
     const wasSubmittingRef = useRef<boolean>(isSubmitting);
 
     useEffect(() => {
+      const convoKey = conversationId || 'new';
+      if (isSubmitting) {
+        recentSubmitByConvo.set(convoKey, Date.now());
+      }
+
+      const liveTurn =
+        isSubmitting || wasSubmittingRef.current || isRecentlySubmitting(conversationId);
+
       if (seenIdsRef.current === null) {
         seenIdsRef.current = new Set(solutions.map((item) => item.id));
-        if (isSubmitting && solutions.length > 0) {
-          setActiveSolution(solutions[solutions.length - 1]);
+        if (liveTurn && solutions.length > 0) {
+          const latest = solutions[solutions.length - 1];
+          if (!autoOpenedIds.has(latest.id)) {
+            autoOpenedIds.add(latest.id);
+            setActiveSolution(latest);
+          }
         }
         wasSubmittingRef.current = isSubmitting;
         return;
@@ -200,12 +223,16 @@ const VisionSolutionCards = memo(
         seenIdsRef.current.add(item.id);
       }
 
-      if (newlyArrived.length > 0 && (isSubmitting || wasSubmittingRef.current)) {
-        setActiveSolution(newlyArrived[newlyArrived.length - 1]);
+      if (newlyArrived.length > 0 && liveTurn) {
+        const latest = newlyArrived[newlyArrived.length - 1];
+        if (!autoOpenedIds.has(latest.id)) {
+          autoOpenedIds.add(latest.id);
+          setActiveSolution(latest);
+        }
       }
 
       wasSubmittingRef.current = isSubmitting;
-    }, [solutions, isSubmitting, setActiveSolution]);
+    }, [solutions, isSubmitting, conversationId, setActiveSolution]);
 
     if (solutions.length === 0) {
       return null;

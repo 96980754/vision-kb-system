@@ -262,8 +262,8 @@ export function extractVisionSolutions(
   if (!Array.isArray(content) || content.length === 0) {
     return [];
   }
-  const seen = new Set<string>();
-  const results: VisionSolutionExport[] = [];
+  const seenUrls = new Set<string>();
+  const latestSolutionByTitle = new Map<string, VisionSolutionExport>();
 
   for (const part of content) {
     if (!part || part.type !== ContentTypes.TOOL_CALL) {
@@ -281,10 +281,10 @@ export function extractVisionSolutions(
       continue;
     }
     const htmlUrl = normalizeExportUrl(typeof data.html_url === 'string' ? data.html_url : '');
-    if (!htmlUrl || seen.has(htmlUrl)) {
+    if (!htmlUrl || seenUrls.has(htmlUrl)) {
       continue;
     }
-    seen.add(htmlUrl);
+    seenUrls.add(htmlUrl);
 
     const nestedSolution =
       data.solution && typeof data.solution === 'object'
@@ -295,7 +295,8 @@ export function extractVisionSolutions(
       (nestedSolution && typeof nestedSolution.title === 'string' && nestedSolution.title.trim()) ||
       '机器视觉选型方案书';
 
-    results.push({
+    // 同条消息内若模型重复导出同名方案，仅保留最新一份，避免出现重复双卡片
+    latestSolutionByTitle.set(rawTitle, {
       id: toolCall?.id || htmlUrl,
       kind: 'solution',
       title: rawTitle,
@@ -306,6 +307,8 @@ export function extractVisionSolutions(
       conversationId: conversationId ?? null,
     });
   }
+
+  const results: VisionSolutionExport[] = Array.from(latestSolutionByTitle.values());
 
   for (const inlinePreview of extractInlineCodePreviews(content, conversationId)) {
     results.push(inlinePreview);

@@ -415,21 +415,7 @@ export default function usePaletteEntries({
       const stored = artifacts.toggleState;
       const mode = stored == null || stored === false ? '' : String(stored);
       const artifactsOn = mode !== '';
-      /* Anything on that is not an explicit generation mode counts as Default:
-         the toggle has historically also held a bare `true`, which would
-         otherwise leave every mode unchecked. */
-      const isDefault =
-        artifactsOn && mode !== ArtifactModes.SHADCNUI && mode !== ArtifactModes.CUSTOM;
-      /* The two generation modes only mean anything once artifacts are on, and
-         each toggles back to DEFAULT rather than off; same semantics the old
-         `ArtifactsSubMenu` had, as inline pills instead of two long rows. */
-      const buildMode = (id: string, label: string, target: string): PaletteMode => ({
-        id,
-        label,
-        active: mode === target,
-        onSelect: () =>
-          artifacts.debouncedChange({ value: mode === target ? ArtifactModes.DEFAULT : target }),
-      });
+      /* 简化为单一中文开关「实时画板」：开启时默认走 ArtifactModes.DEFAULT，去除面向开发者的 3 个子模式 */
       pushTool(
         'artifacts',
         localize('com_ui_artifacts'),
@@ -438,18 +424,7 @@ export default function usePaletteEntries({
         artifacts.isPinned === true,
         () => artifacts.debouncedChange({ value: artifactsOn ? '' : ArtifactModes.DEFAULT }),
         () => artifacts.setIsPinned(false),
-        artifactsOn
-          ? [
-              {
-                id: 'default',
-                label: localize('com_ui_default'),
-                active: isDefault,
-                onSelect: () => artifacts.debouncedChange({ value: ArtifactModes.DEFAULT }),
-              },
-              buildMode('shadcn', localize('com_ui_shadcnui'), ArtifactModes.SHADCNUI),
-              buildMode('custom', localize('com_ui_custom_prompt'), ArtifactModes.CUSTOM),
-            ]
-          : undefined,
+        undefined,
       );
     }
 

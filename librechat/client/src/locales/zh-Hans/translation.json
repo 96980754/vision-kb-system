@@ -1061,7 +1061,7 @@
   "com_ui_artifact_preview_pending": "_预览尚不可用——点击 **下载** 查看文件。_",
   "com_ui_artifact_renders": "以渲染后的预览打开",
   "com_ui_artifact_source": "以源代码打开",
-  "com_ui_artifacts": "Artifacts",
+  "com_ui_artifacts": "实时画板",
   "com_ui_artifacts_mode": "模式",
   "com_ui_artifacts_mode_custom": "自定义",
   "com_ui_artifacts_mode_custom_docs": "了解如何编写自定义方案预览指令（在新标签页中打开）",

@@ -157,7 +157,7 @@ def calc_vision_formula(
     min_defect_mm: float | None = None,
     oversampling_factor: float | None = None,
 ) -> dict[str, Any]:
-    """确定性光学/几何公式计算：当前内置 F01（所需单边像素 = FOV / (最小缺陷 / 过采样系数)），F02~F16 预留扩展。"""
+    """【仅限工业机器视觉光学计算】确定性公式计算（内置 F01：所需单边像素 = FOV / (最小缺陷 / 过采样系数)）。非工业视觉计算场景（如通用绘图、游戏/3D 建模、闲聊）严禁调用。"""
     params = {
         "fov_mm": fov_mm,
         "min_defect_mm": min_defect_mm,
@@ -181,7 +181,7 @@ def query_hardware_sql(
     keyword: str | None = None,
     limit: int = 5,
 ) -> dict[str, Any]:
-    """查询 PostgreSQL 硬件参数表并返回推荐型号、价格档位与尺寸图路径；未命中统一返回“参数库未收录”。"""
+    """【仅限工业机器视觉硬件选型】查询 PostgreSQL 硬件参数表并返回推荐型号、价格档位与尺寸图路径；未命中统一返回“参数库未收录”。非工业视觉硬件选型场景严禁调用。"""
     engine = _get_engine()
     if engine is None:
         return {"status": "error", "message": "数据库连接未配置，无法查询硬件参数库"}
@@ -204,7 +204,7 @@ def query_hardware_sql(
 @mcp.tool()
 @audited("search_knowledge_graph")
 def search_knowledge_graph(question: str, mode: str = "hybrid", top_k: int = 8) -> dict[str, Any]:
-    """通过 HTTP 调用 LightRAG 的混合检索（hybrid）接口，返回知识库答案与引用。"""
+    """【仅限工业机器视觉知识检索】通过 HTTP 调用 LightRAG 混合检索接口，返回机器视觉行业经验、打光与故障知识。非机器视觉专业问答严禁调用。"""
     if not question or not question.strip():
         return {"status": "missing_fields", "message": "缺失参数: question", "missing_fields": ["question"]}
     if mode not in ALLOWED_LIGHTRAG_MODES:
@@ -242,7 +242,7 @@ def search_knowledge_graph(question: str, mode: str = "hybrid", top_k: int = 8) 
 @mcp.tool()
 @audited("render_and_export_solution")
 def render_and_export_solution(solution: SolutionPayload) -> dict[str, Any]:
-    """接收结构化方案 SolutionPayload，生成离线自包含 HTML 方案书、.docx 方案书与 .xlsx BOM 表并返回紧凑预览/下载链接。"""
+    """【仅限工业机器视觉方案书导出】仅当用户明确要求生成工业机器视觉检测/定位/识别方案书（包含硬件选型、BOM 或光学计算）时调用，且每轮对话最多调用 1 次。严禁在游戏/Three.js 3D 建模、通用 SVG/HTML 绘图、日常编程或闲聊中调用！"""
     if isinstance(solution, SolutionPayload):
         payload = solution
     elif isinstance(solution, dict):
@@ -257,6 +257,11 @@ def render_and_export_solution(solution: SolutionPayload) -> dict[str, Any]:
             }
     else:
         return {"status": "invalid_solution", "message": "方案参数必须为结构化 SolutionPayload 对象"}
+    if not payload.selected_hardware and not payload.bom and not payload.formula_results:
+        return {
+            "status": "rejected",
+            "message": "本工具仅用于导出包含硬件选型、BOM 或光学计算结果的工业机器视觉方案书；非视觉方案任务请直接回复，切勿调用此工具。",
+        }
     return render_solution(payload)
 
 
