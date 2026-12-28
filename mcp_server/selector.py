@@ -17,6 +17,30 @@ from published_catalog import PUBLISHED_SQL
 from brand_catalog import ALLOWED_BRANDS, canonical_brand
 ALLOWED_PRICE_TIERS: tuple[str, ...] = ("经济", "主流", "高端")
 NOT_FOUND_MESSAGE = "参数库未收录"
+CATEGORY_ALIASES: dict[str, str] = {
+    "相机": "工业相机", "面阵相机": "normalcamera", "普通相机": "normalcamera",
+    "线阵相机": "linescancamera", "线扫相机": "linescancamera", "智能相机": "smartcamera",
+    "近红外相机": "nircamera", "近红外": "nircamera", "红外测温相机": "infraredtemperaturecamera",
+    "红外相机": "infraredtemperaturecamera", "红外测温": "infraredtemperaturecamera",
+    "3d线激光": "threelinescancamera", "3d 线激光": "threelinescancamera", "线激光": "threelinescancamera",
+    "3d轮廓仪": "threelinescancamera", "激光轮廓仪": "threelinescancamera",
+    "3d结构光": "threestructuredcamera", "3d 结构光": "threestructuredcamera", "结构光相机": "threestructuredcamera",
+    "镜头": "工业镜头", "普通镜头": "normallens", "定焦镜头": "normallens", "fa镜头": "normallens",
+    "线扫镜头": "linescanlens", "线阵镜头": "linescanlens", "远心镜头": "telecentriclens",
+    "双远心镜头": "telecentriclens", "微距镜头": "macrolens", "工业光源": "光源",
+    "线光源": "linelight", "高亮线光源": "linelight", "线扫光源": "linescanlight", "线阵光源": "linescanlight",
+    "环形光": "ringlight", "环形光源": "ringlight", "条形光": "striplight", "条形光源": "striplight",
+    "背光": "backlight", "背光源": "backlight", "同轴光": "coaxiallight", "同轴光源": "coaxiallight",
+    "圆顶光": "bowlight", "穹顶光": "bowlight", "穹顶光源": "bowlight", "碗光": "bowlight", "无影光": "bowlight",
+    "拱形光": "archedlight", "拱形光源": "archedlight", "弧形光": "arclight", "弧形光源": "arclight",
+    "点光源": "pointlight", "面光源": "arealight", "控制器": "光源控制器",
+    "线扫控制器": "linescancontroller", "智能读码器": "codereader", "扫码器": "codereader",
+}
+
+
+def canonical_category(value: str) -> str:
+    cleaned = value.strip()
+    return CATEGORY_ALIASES.get(cleaned.lower(), cleaned)
 
 
 @dataclass(frozen=True)
@@ -91,8 +115,8 @@ def _build_sql(query: HardwareQuery, published: bool = False) -> tuple[str, dict
     clauses = ["1 = 1"]
     params: dict[str, Any] = {}
     if query.category:
-        clauses.append("(category = :category OR category_id = :category)" if published else "category = :category")
-        params["category"] = query.category
+        clauses.append("(category = :category OR category_id = :category OR category_zh = :category)" if published else "category = :category")
+        params["category"] = canonical_category(query.category) if published else query.category
     if query.brand:
         clauses.append("brand = :brand")
         params["brand"] = canonical_brand(query.brand)

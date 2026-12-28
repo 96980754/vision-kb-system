@@ -14,7 +14,7 @@ from contextvars import ContextVar
 from dataclasses import asdict
 from functools import wraps
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 import httpx
 import uvicorn
@@ -27,6 +27,8 @@ from sqlalchemy import Engine, create_engine, text
 
 from access import is_mcp_authorized, Principal, can_download, current_user, trusted_email
 from api_v1 import router as vision_v1_router
+from category_classifier import infer_audit_category
+from extra_tools import register_extra_tools_and_routes
 from feasibility import RequirementInput, evaluate_feasibility
 from selection_guard import check_requirement
 from formulas import FormulaResult, calculate_formula, catalog
@@ -36,6 +38,7 @@ from selector import HardwareQuery, SelectionResult, query_hardware
 ALLOWED_LIGHTRAG_MODES = {"local", "global", "hybrid", "naive", "mix"}
 _ENGINE: Engine | None = None
 _CURRENT_USER_EMAIL: ContextVar[str] = ContextVar("current_user_email", default="")
+_CURRENT_USER_ROLE: ContextVar[str] = ContextVar("current_user_role", default="USER")
 
 
 def _get_engine() -> Engine | None:
@@ -70,25 +73,6 @@ def _extract_question(args: dict[str, Any]) -> str | None:
     return str(title)[:2000] if isinstance(title, str) and title else None
 
 
-def _infer_solution_category(tool_name: str, solution_json: Any) -> str:
-    """根据方案标题与需求概要自动归类，便于管理员后台按类别检索管理。"""
-    if tool_name != "render_and_export_solution" or not isinstance(solution_json, dict):
-        return "未分类"
-    text_blob = " ".join(str(solution_json.get(k) or "") for k in ("title", "requirement_summary", "solution_overview"))
-    rules = (
-        ("多工位复合方案", ("多工位", "复合", "双工位")),
-        ("3D轮廓/拆垛", ("3D", "3d", "拆垛", "点云", "结构光", "线激光", "深度")),
-        ("尺寸测量", ("尺寸", "测量", "公差", "亚像素", "外径", "内径")),
-        ("定位引导", ("定位", "引导", "抓取", "对位", "拆码垛")),
-        ("读码识别", ("读码", "条码", "二维码", "OCR", "字符识别")),
-        ("表面缺陷检测", ("缺陷", "划痕", "瑕疵", "外观", "脏污", "表面")),
-    )
-    for category, keywords in rules:
-        if any(kw in text_blob for kw in keywords):
-            return category
-    return "未分类"
-
-
 def _write_audit(
     tool_name: str,
     args: dict[str, Any],
@@ -111,7 +95,7 @@ def _write_audit(
         "solution_json": json.dumps(solution_json, ensure_ascii=False, default=_json_default)
         if solution_json is not None
         else None,
-        "solution_category": _infer_solution_category(tool_name, solution_json),
+        "solution_category": infer_audit_category(tool_name, args, solution_json),
         "user_email": _CURRENT_USER_EMAIL.get(""),
         "error_message": error_message,
     }
@@ -233,7 +217,7 @@ def query_hardware_sql(
     limit: int = 5,
     requirement: RequirementInput | None = None,
 ) -> dict[str, Any]:
-    """【仅限工业机器视觉硬件选型】查询 PostgreSQL 硬件参数表并返回推荐型号、价格档位与尺寸图路径；未命中统一返回“参数库未收录”。非工业视觉硬件选型场景严禁调用。"""
+    """【仅限工业机器视觉硬件选型】查询 PostgreSQL 硬件参数表并返回推荐型号、价格档位与尺寸图路径；未命中统一返回“参数库未收录”。category 支持中英文大类与细分品类（如 工业相机/面阵相机/线阵相机/智能相机/3D相机/3D线激光/3D结构光/工业镜头/普通镜头/线扫镜头/远心镜头/微距镜头/光源/环形光源/条形光源/背光源/同轴光源/线光源/线扫光源/光源控制器/读码器）。非工业视觉硬件选型场景严禁调用。"""
     checked = check_requirement(requirement)
     if checked["status"] != "ok":
         return checked
@@ -241,14 +225,18 @@ def query_hardware_sql(
     if engine is None:
         return {"status": "error", "message": "数据库连接未配置，无法查询硬件参数库"}
     metrics = checked["computed_metrics"]
-    camera = not category or "相机" in category or category.endswith("camera")
+    cat_norm = (category or "").strip().lower()
+    kw_norm = (keyword or "").strip().lower()
+    is_3d = "3d" in cat_norm or cat_norm in ("threelinescancamera", "threestructuredcamera", "线激光", "3d轮廓仪", "激光轮廓仪", "结构光相机")
+    is_linescan = requirement.scene_mode == "linescan" or any(k in cat_norm or k in kw_norm for k in ("linescan", "线扫", "线阵"))
+    camera = (not category or "相机" in category or cat_norm.endswith("camera")) and not is_3d
     if camera and requirement.locked_interface and interface and interface.lower() != requirement.locked_interface.lower():
         return {"status": "rejected", "message": "接口与锁定需求不符"}
     query = HardwareQuery(
         category=category or None,
         brand=brand or None,
         min_resolution_w=max(min_resolution_w or 0, metrics["required_pixels_x"]) if camera else min_resolution_w,
-        min_resolution_h=metrics.get("required_pixels_y") if camera else None,
+        min_resolution_h=metrics.get("required_pixels_y") if (camera and not is_linescan) else None,
         locked_w=requirement.locked_resolution_w if camera else None,
         locked_h=requirement.locked_resolution_h if camera else None,
         interface=interface or (requirement.locked_interface if camera else None) or None,
@@ -302,18 +290,19 @@ def search_knowledge_graph(question: str, mode: str = "hybrid", top_k: int = 8) 
 
 @mcp.tool()
 @audited("render_and_export_solution")
-def render_and_export_solution(solution: SolutionPayload, requirement: RequirementInput | None = None) -> dict[str, Any]:
-    """【仅限工业机器视觉方案书导出】仅当用户明确要求生成工业机器视觉检测/定位/识别方案书（包含硬件选型、BOM 或光学计算）时调用，且每轮对话最多调用 1 次。严禁在游戏/Three.js 3D 建模、通用 SVG/HTML 绘图、日常编程或闲聊中调用！"""
+def render_and_export_solution(
+    solution: SolutionPayload,
+    requirement: RequirementInput | None = None,
+    formats: list[Literal["html", "docx", "xlsx", "pptx"]] | None = None,
+) -> dict[str, Any]:
+    """【仅限工业机器视觉方案书按需导出】仅当用户要求生成视觉方案书时调用，每轮最多 1 次。formats 为可选输出格式（html/docx/xlsx/pptx）：默认请仅传 ["html"] 做在线预览；仅当用户明确要求或勾选 Word/PPT/Excel 时再加入对应格式，严禁无差别每次全量生成！"""
     try:
         payload = SolutionPayload.model_validate(solution)
     except ValidationError as exc:
         fields = [".".join(str(part) for part in err["loc"]) for err in exc.errors()]
         return {"status": "invalid_solution", "message": "方案 JSON 校验失败", "missing_fields": fields}
     if not payload.selected_hardware and not payload.bom and not payload.formula_results:
-        return {
-            "status": "rejected",
-            "message": "本工具仅用于导出包含硬件选型、BOM 或光学计算结果的工业机器视觉方案书；非视觉方案任务请直接回复，切勿调用此工具。",
-        }
+        return {"status": "rejected", "message": "本工具仅用于导出包含硬件选型、BOM 或光学计算结果的工业机器视觉方案书，请直接回复。"}
     checked = check_requirement(requirement, payload)
     if checked["status"] != "ok":
         return checked
@@ -321,7 +310,10 @@ def render_and_export_solution(solution: SolutionPayload, requirement: Requireme
         return {"status": "rejected", "message": "请通过已验证的登录身份导出"}
     if _get_engine() is None:
         return {"status": "error", "message": "未配置审计数据库，无法授权下载"}
-    return render_solution(payload)
+    try:
+        return render_solution(payload, formats=formats)
+    except ValueError as exc:
+        return {"status": "invalid_formats", "message": str(exc)}
 
 
 async def _health() -> dict[str, Any]:
@@ -366,6 +358,7 @@ api.add_middleware(
 )
 api.add_api_route("/health", _health, methods=["GET"])
 api.include_router(vision_v1_router)
+register_extra_tools_and_routes(mcp, api, audited, _get_engine, _CURRENT_USER_ROLE)
 
 
 @api.get("/exports/{filename}")

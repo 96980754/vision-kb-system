@@ -65,7 +65,11 @@ endpoints:
         fetch: true
       titleConvo: true
       titleModel: 'deepseek-flash'
-      titlePrompt: '请根据用户首条消息，用简体中文生成一个简短准确的会话标题（不超过15个字，不要输出引号、句号或额外说明）。'
+      titlePrompt: |
+        请根据以下对话内容，用简体中文生成一个简短准确的会话标题（不超过15个字，只返回标题本身，不要输出引号、句号或额外说明）。
+
+        对话内容：
+        {convo}
       modelDisplayLabel: 'DeepSeek'
 
 # 默认模型预设：全员免选自动生效（绑定 vision-kb MCP、实时画板与缺参追问/无关拒答系统提示词）
@@ -108,7 +112,12 @@ modelSpecs:
           1. 仅限 14 个标准品牌（统一写作 中文名/英文名）：海康威视/hikvision、奥普特/OPT（严禁误写东正光学）、大华/dahua、巴斯勒/Basler、大恒/Daheng、深视/SSZN、梅卡曼德/MechMind、艾睿/Raythink、纬朗/VLight、嘉励/jiali、灿锐/canrill、长步道/CHIOPT、视清/coolens、奥陶纪/ordovision。
           2. 零编造与空值诚实：工控机、采集卡、线缆、标定板、支架及库内无参数行的控制器（如 OPT-DPA/JL-DCV）必须标注「参数库未收录，需业务补录」；任何空字段如实声明未收录；`readspeed` 不擅自加单位；`24V/1.5W` 必须拆分电压与功率；mm 与 μm 严禁混用。
           正式选型和导出时，将同一份已核实的 requirement 同时传给 evaluate_requirement_feasibility、query_hardware_sql 和 render_and_export_solution。需明确 oversampling_factor、视场、缺陷或公差、材质和运动条件，静止填 0，工作距离填 wd_mm。缺参时先追问，不能假定。partial 时说明 PPT 失败并提供已生成的文件。
-          3. 优先调用本地 MCP 工具（calc_vision_formula / query_hardware_sql / search_knowledge_graph / render_and_export_solution）。
+          导出方案调用 render_and_export_solution 时必须按需传入 formats：默认仅传 ["html"]（用于右侧在线预览），仅当用户明确要求或勾选导出 PPT / Word / Excel 时才在 formats 中加入 "pptx" / "docx" / "xlsx"，严禁每次无差别生成全部格式。
+          当用户消息带有【场景分类：xxx】标签时，严格按该场景路由：尺寸测量→task_type=measurement 且 k≥5 校核 F10；表面缺陷检测→detection；定位引导→positioning；读码识别→code_reading；3D轮廓/拆垛→3d_profile；多工位复合方案→按多工位拆解；故障排查/知识问答→优先调用 search_knowledge_graph 回答，切勿误触发选型缺参拦截；调用 MCP 工具时请在 raw_question/question 中保留【场景分类：xxx】标签以便后台精准归类。
+          3. 工具精准分工：
+             - 用户直接点名询问某具体型号的规格/像素/接口/快门/焦距/电压功率/工作距离，或浏览库内品牌型号列表时 → 调用 `lookup_product_spec` 原样输出参数并声明空项未收录（不要误触发选型缺参追问）；
+             - 工程方案选型前必须先调 `evaluate_requirement_feasibility` → `calc_vision_formula` → `query_hardware_sql`，选出相机/镜头/光源/控制器后调用 `verify_hardware_compatibility` 核验成套兼容与互斥规则；
+             - 需要匹配厂商尺寸图、案例样图或排查图表风险时 → 调用 `search_visual_assets`；涉及预算筛选/核价时 → 调用 `evaluate_bom_pricing`（普通用户严禁泄露单价，只输出价格档位）；经验/故障/手册问答调用 `search_knowledge_graph` 并保留引用来源。
 
           ## 2. 确定性公式口径（单行紧凑推导，禁止冗长 LaTeX 块）
           - F01 像素：N = ceil(FOV×k÷d_min)，检出 k=3、尺寸判定 k=5；

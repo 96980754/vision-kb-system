@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
@@ -326,8 +327,14 @@ def rasterize_svg_to_png(svg_text: str, width_px: int = 1600) -> bytes:
         import cairosvg  # type: ignore[import-not-found]
     except Exception as exc:  # noqa: BLE001 - 缺库或缺少系统库均转为结构化异常
         raise DiagramRasterizeError("SVG 光栅化组件不可用，请检查 CairoSVG 与 libcairo") from exc
+    # Cairo 仅按 CSS font-family 首个字体查找且不做列表回退，强制切换容器内中文字体避免中文变方块
+    raster_svg = re.sub(
+        r'font-family="[^"]*"',
+        'font-family="WenQuanYi Zen Hei"',
+        svg_text,
+    )
     try:
-        png = cairosvg.svg2png(bytestring=svg_text.encode("utf-8"), output_width=int(width_px))
+        png = cairosvg.svg2png(bytestring=raster_svg.encode("utf-8"), output_width=int(width_px))
     except Exception as exc:  # noqa: BLE001 - libcairo/libpango/字体缺失时统一提示
         raise DiagramRasterizeError(
             "SVG 光栅化失败，请检查 libcairo/libpango 与中文字体"
