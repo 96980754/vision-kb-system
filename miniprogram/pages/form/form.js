@@ -2,44 +2,78 @@ const api = require('../../utils/api');
 
 Page({
   data: {
-    modes: ['2d_area', 'linescan', '3d_profile', 'multi_station'],
-    modeLabels: ['2D 面阵检测/测量', '线阵/旋转线扫', '3D 轮廓与定位', '多工位复合方案'],
-    modeIdx: 0,
-    taskCategories: ['表面缺陷检测', '尺寸测量', '定位引导', '有无判断', '读码识别'],
-    catIdx: 0,
-    priceTiers: ['不限', '经济', '主流', '高端'],
-    tierIdx: 0,
-    dimensions_mm: '',
-    accuracy_mm: '',
-    motion_speed_ms: '',
-    takt_rate: ''
+    modes: [
+      { value: '2d_area', label: '2D 面阵' },
+      { value: 'linescan', label: '线阵线扫' },
+      { value: '3d_profile', label: '3D 轮廓' },
+      { value: 'code_reading', label: '读码识别' }
+    ],
+    solutionCategories: ['表面缺陷检测', '尺寸测量', '定位引导', '读码识别', '3D轮廓/拆垛', '多工位复合方案'],
+    mode: '2d_area',
+    category: '表面缺陷检测',
+    fovX: '',
+    minDefect: '',
+    wdMm: '',
+    motionSpeed: '',
+    material: '',
+    oversampling: 3,
+    checking: false,
+    verdictTitle: '',
+    verdictMsg: ''
   },
-  onLoad() {
-    api.getSchema().then((res) => {
-      if (res && res.code === 0 && res.data) {
-        this.setData({
-          modes: res.data.scene_modes.map((m) => m.value),
-          modeLabels: res.data.scene_modes.map((m) => m.label),
-          taskCategories: res.data.task_categories || this.data.taskCategories,
-          priceTiers: ['不限', ...(res.data.price_tiers || ['经济', '主流', '高端'])]
-        });
+  async onLoad() {
+    try {
+      const res = await api.getSchema();
+      if (res && res.data && Array.isArray(res.data.solution_categories)) {
+        this.setData({ solutionCategories: res.data.solution_categories.filter((c) => c !== '未分类') });
       }
-    }).catch(() => {});
+    } catch (_err) {
+      // 保留本地静态枚举兜底
+    }
   },
-  onModeChange(e) { this.setData({ modeIdx: Number(e.detail.value) }); },
-  onCatChange(e) { this.setData({ catIdx: Number(e.detail.value) }); },
-  onTierChange(e) { this.setData({ tierIdx: Number(e.detail.value) }); },
-  onInput(e) { this.setData({ [e.currentTarget.dataset.field]: e.detail.value }); },
-  onSubmit() {
+  onSelectMode(e) { this.setData({ mode: e.currentTarget.dataset.val, verdictMsg: '' }); },
+  onSelectCategory(e) { this.setData({ category: e.currentTarget.dataset.val }); },
+  onSelectK(e) { this.setData({ oversampling: Number(e.currentTarget.dataset.val) }); },
+  onInput(e) { this.setData({ [e.currentTarget.dataset.key]: e.detail.value, verdictMsg: '' }); },
+  _buildRequirement() {
+    const d = this.data;
+    return {
+      scene_mode: d.mode,
+      task_type: d.category === '尺寸测量' ? 'measurement' : d.category === '定位引导' ? 'positioning' : d.category === '读码识别' ? 'recognition' : 'detection',
+      fov_x_mm: d.fovX ? Number(d.fovX) : null,
+      min_defect_mm: d.category !== '尺寸测量' && d.minDefect ? Number(d.minDefect) : null,
+      tolerance_mm: d.category === '尺寸测量' && d.minDefect ? Number(d.minDefect) : null,
+      wd_mm: d.wdMm ? Number(d.wdMm) : null,
+      motion_speed_mm_s: d.motionSpeed !== '' ? Number(d.motionSpeed) : null,
+      material: d.material.trim(),
+      oversampling_factor: d.oversampling
+    };
+  },
+  async onCheckFeasibility() {
+    this.setData({ checking: true, verdictMsg: '' });
+    try {
+      const res = await api.evaluateFeasibility(this._buildRequirement());
+      const v = res.data || {};
+      const details = (v.follow_up_questions && v.follow_up_questions.length ? v.follow_up_questions : v.reasons) || [];
+      this.setData({ verdictTitle: v.title || '预检结果', verdictMsg: details.join('；') || '参数齐备且物理可行' });
+    } catch (err) {
+      this.setData({ verdictTitle: '校验提示', verdictMsg: err.message });
+    } finally {
+      this.setData({ checking: false });
+    }
+  },
+  onSubmitForm() {
     const app = getApp();
+    app.globalData.selectedCategory = this.data.category;
     app.globalData.pendingRequirement = {
-      mode: this.data.modes[this.data.modeIdx],
-      categories: [this.data.taskCategories[this.data.catIdx]],
-      dimensions_mm: this.data.dimensions_mm,
-      accuracy_mm: this.data.accuracy_mm,
-      motion_speed_ms: this.data.motion_speed_ms !== '' ? Number(this.data.motion_speed_ms) : null,
-      takt_rate: this.data.takt_rate,
-      price_tier: this.data.priceTiers[this.data.tierIdx] === '不限' ? '' : this.data.priceTiers[this.data.tierIdx]
+      mode: this.data.mode,
+      categories: [this.data.category],
+      dimensions_mm: this.data.fovX ? `${this.data.fovX}` : '',
+      accuracy_mm: this.data.minDefect,
+      wd_mm: this.data.wdMm,
+      motion_speed_ms: this.data.motionSpeed !== '' ? Number(this.data.motionSpeed) / 1000 : null,
+      material: this.data.material,
+      oversampling_factor: this.data.oversampling
     };
     wx.switchTab({ url: '/pages/chat/chat' });
   }

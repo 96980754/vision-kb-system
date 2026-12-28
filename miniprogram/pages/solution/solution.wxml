@@ -1,13 +1,46 @@
-<view style="padding:20rpx;">
-  <view style="font-size:32rpx; font-weight:700; margin-bottom:16rpx;">已生成视觉方案库（隐藏单价）</view>
-  <block wx:for="{{items}}" wx:key="id">
-    <view bindtap="onSelect" data-id="{{item.id}}" style="background:#fff; padding:20rpx; border-radius:12rpx; margin-bottom:14rpx;">
-      <view style="font-size:28rpx; font-weight:600;">{{item.title}}</view>
-      <view style="font-size:24rpx; color:#475569; margin-top:6rpx;">分类：{{item.category}} ｜ 时间：{{item.created_at}}</view>
+<view class="container">
+  <view class="card">
+    <view class="section-title">01～06 机器视觉方案库</view>
+    <view class="chips" style="margin-bottom:14rpx;">
+      <view wx:for="{{categories}}" wx:key="*this"
+        class="chip {{activeCategory === item ? 'chip-active' : ''}}"
+        data-val="{{item}}" bindtap="onSelectCategory">{{item || '全部'}}</view>
     </view>
-  </block>
-  <view wx:if="{{detail}}" style="background:#eff6ff; padding:20rpx; border-radius:12rpx; margin-top:20rpx;">
-    <view style="font-size:30rpx; font-weight:700; margin-bottom:10rpx;">{{detail.title}}</view>
-    <text user-select style="font-size:26rpx;">{{detail.summary}}</text>
+    <input class="input-box" placeholder="搜索方案标题或关键词" value="{{keyword}}" bindinput="onKeyword" confirm-type="search" bindconfirm="loadList" />
+  </view>
+
+  <view wx:if="{{activeDetail}}" class="card">
+    <view style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12rpx;">
+      <text class="section-title" style="margin:0;">{{activeDetail.solution.title || '方案详情'}}</text>
+      <text class="badge" bindtap="onCloseDetail">返回列表</text>
+    </view>
+    <view class="muted">分类：{{activeDetail.category}} · 普通用户视图默认隐藏具体单价</view>
+    <view wx:if="{{activeDetail.solution.summary}}" style="margin-top:12rpx;">{{activeDetail.solution.summary}}</view>
+
+    <view wx:if="{{activeDetail.solution.formula_results && activeDetail.solution.formula_results.length}}" style="margin-top:16rpx;">
+      <view style="font-weight:600;margin-bottom:8rpx;">光学计算结果</view>
+      <view wx:for="{{activeDetail.solution.formula_results}}" wx:key="formula_id" class="muted" style="margin-bottom:4rpx;">
+        · {{item.formula_id}} {{item.name}}：{{item.formatted || item.result}}
+      </view>
+    </view>
+
+    <view wx:if="{{activeDetail.solution.bom && activeDetail.solution.bom.length}}" style="margin-top:16rpx;">
+      <view style="font-weight:600;margin-bottom:8rpx;">06 系统配置清单（BOM）</view>
+      <view wx:for="{{activeDetail.solution.bom}}" wx:key="index" style="padding:8rpx 0;border-bottom:1rpx solid #f1f5f9;font-size:24rpx;">
+        <view style="font-weight:500;">{{item.category}} · {{item.brand}} {{item.model}} × {{item.quantity}}</view>
+        <view class="muted">档位：{{item.price_tier || '参数库未收录'}} {{item.unit_price ? ('｜单价：' + item.unit_price) : ''}}</view>
+      </view>
+    </view>
+  </view>
+
+  <view wx:if="{{!activeDetail}}">
+    <view wx:if="{{!items.length}}" class="card muted" style="text-align:center;">暂无方案记录（请先登录或在对话中生成方案）</view>
+    <view wx:for="{{items}}" wx:key="id" class="card" data-id="{{item.id}}" bindtap="onOpenDetail">
+      <view style="display:flex;justify-content:space-between;align-items:center;">
+        <text style="font-weight:600;font-size:28rpx;">{{item.title}}</text>
+        <text class="badge">{{item.category}}</text>
+      </view>
+      <view class="muted" style="margin-top:8rpx;">{{item.created_at}} · 状态：{{item.review_status}}</view>
+    </view>
   </view>
 </view>

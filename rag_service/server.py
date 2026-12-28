@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+import re
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
@@ -215,6 +216,21 @@ def _apply_brand_guardrail(req: QueryRequest) -> str:
     return f"严格限定在以下品牌范围内回答：{allowed}。若知识库无对应记录请明确说明“知识库未收录”，严禁编造。"
 
 
+def _extract_references_from_answer(answer: str) -> tuple[str, list[dict[str, str]]]:
+    """解析 LightRAG 返回文本末尾的 References 引用段，结构化输出文档名/来源路径。"""
+    refs: list[dict[str, str]] = []
+    match = re.search(r"(?:^|\n)#{1,4}\s*References\s*\n([\s\S]+)$", answer, flags=re.IGNORECASE)
+    if not match:
+        return answer, refs
+    ref_block = match.group(1)
+    for line in ref_block.splitlines():
+        cleaned = line.strip()
+        m = re.match(r"^[-*•]?\s*\[?(\d+)\]?\s*[:.]?\s*(.+)$", cleaned)
+        if m:
+            refs.append({"reference_id": m.group(1), "file_path": m.group(2).strip()})
+    return answer, refs
+
+
 @api.post("/query", dependencies=[Depends(_verify_api_key)])
 async def query_kg(req: QueryRequest) -> dict[str, Any]:
     rag = _require_rag()
@@ -225,12 +241,32 @@ async def query_kg(req: QueryRequest) -> dict[str, Any]:
         user_prompt=guardrail_prompt,
         include_references=True,
     )
-    answer = await rag.aquery(req.query.strip(), param=param)
+    raw_answer = await rag.aquery(req.query.strip(), param=param)
+    text_answer = raw_answer if isinstance(raw_answer, str) else str(raw_answer)
+    _, references = _extract_references_from_answer(text_answer)
+    # 兜底：若模型未按 Markdown References 段输出，调用 aquery_data/chunks_vdb 提取 Top 来源路径
+    if not references and hasattr(rag, "chunks_vdb"):
+        try:
+            hits = await rag.chunks_vdb.query(req.query.strip(), top_k=min(req.top_k, 6))
+            seen: set[str] = set()
+            for idx, h in enumerate(hits or [], start=1):
+                fp = str(h.get("file_path") or h.get("full_doc_id") or "").strip()
+                score = float(h.get("distance") or h.get("score") or 1.0)
+                if fp and fp not in seen and score >= req.min_score:
+                    seen.add(fp)
+                    references.append({
+                        "reference_id": str(idx),
+                        "file_path": fp,
+                        "snippet": str(h.get("content") or "")[:160],
+                    })
+        except Exception:  # noqa: BLE001 - 溯源降级不影响主回答
+            pass
     return {
         "status": "ok",
         "mode": req.mode,
-        "response": answer if isinstance(answer, str) else str(answer),
-        "references": [],
+        "min_score": req.min_score,
+        "response": text_answer,
+        "references": references[:10],
     }
 
 

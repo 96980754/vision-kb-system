@@ -1,0 +1,15 @@
+<view class="container">
+  <view class="card">
+    <view class="section-title">机器视觉智能选型 · 统一账号登录</view>
+    <view class="muted">与 Web 端共用同一套账号、会话历史与方案权限体系。</view>
+
+    <text class="field-label">邮箱账号</text>
+    <input class="input-box" type="text" placeholder="请输入企业邮箱" value="{{email}}" bindinput="onEmail" />
+
+    <text class="field-label">登录密码</text>
+    <input class="input-box" password="true" placeholder="请输入密码" value="{{password}}" bindinput="onPassword" />
+
+    <view wx:if="{{errorMsg}}" class="warn-box">{{errorMsg}}</view>
+    <button class="btn-primary" loading="{{loading}}" bindtap="onSubmit">登录并同步历史记录</button>
+  </view>
+</view>
