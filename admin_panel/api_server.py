@@ -17,6 +17,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
+from catalog_pricing_routes import build_catalog_and_pricing_routes
 from feedback_config_service import (
     add_terminology_term,
     extract_uploaded_text,
@@ -32,7 +33,6 @@ from feedback_config_service import (
     save_skill,
     save_weights,
 )
-from kb_service import extract_document_text, get_lightrag_status, ingest_kb_document
 from schemas import (
     AddTermBody,
     CreateUserBody,
@@ -44,6 +44,7 @@ from schemas import (
 )
 from services import (
     ISSUE_CATEGORIES,
+    STANDARD_CATEGORIES,
     ensure_admin_schema,
     get_engine,
     get_overview_metrics,
@@ -313,10 +314,11 @@ async def get_audit_logs_api(request: Request) -> JSONResponse:
         get_engine(),
         tool_name=(q.get("tool_name") or "").strip() or None,
         review_status=(q.get("review_status") or "").strip() or None,
+        solution_category=(q.get("solution_category") or "").strip() or None,
         keyword=(q.get("keyword") or "").strip() or None,
         limit=int(q.get("limit") or "150"),
     )
-    return _ok({"items": items})
+    return _ok({"items": items, "categories": list(STANDARD_CATEGORIES)})
 
 
 async def post_audit_advice(request: Request) -> JSONResponse:
@@ -336,59 +338,12 @@ async def get_op_logs_api(request: Request) -> JSONResponse:
     return err if err else _ok({"items": query_op_logs(get_engine(), limit=150)})
 
 
-async def get_kb_status_api(request: Request) -> JSONResponse:
-    _, err = _require_admin(request)
-    return err if err else _ok(get_lightrag_status(get_engine()))
-
-
-async def post_kb_parse_api(request: Request) -> JSONResponse:
-    _, err = _require_admin(request)
-    if err:
-        return err
-    form = await request.form()
-    upload = form.get("file")
-    if upload is None or not hasattr(upload, "read"):
-        return _err("请选择需要解析预览的文档", 400)
-    filename = str(getattr(upload, "filename", "") or "doc.txt")
-    try:
-        parsed = extract_document_text(filename, await upload.read())
-    except Exception as exc:  # noqa: BLE001
-        return _err(f"文档解析失败：{type(exc).__name__}", 400)
-    return _ok({"filename": filename, "chars": len(parsed), "preview": parsed[:4000]})
-
-
-async def post_kb_upload_api(request: Request) -> JSONResponse:
-    operator, err = _require_admin(request)
-    if err or not operator:
-        return err or _err("未授权", 401)
-    form = await request.form()
-    doc_type = str(form.get("doc_type") or "厂商手册/规格书").strip()
-    category = str(form.get("category") or "未分类").strip()
-    uploads = [item for item in form.getlist("files") if hasattr(item, "read")]
-    if not uploads:
-        single = form.get("file")
-        if single is not None and hasattr(single, "read"):
-            uploads = [single]
-    if not uploads:
-        return _err("请至少上传 1 份文档（支持 .pdf / .docx / .pptx / .html / .md / .txt）", 400)
-    engine = get_engine()
-    results = []
-    for item in uploads:
-        fname = str(getattr(item, "filename", "") or "doc.txt")
-        results.append(ingest_kb_document(engine, operator, fname, await item.read(), doc_type, category))
-    ok_count = sum(1 for r in results if r["ok"])
-    msg = f"批量入库完成：成功 {ok_count}/{len(results)} 份"
-    return _ok({"results": results, "succeeded": ok_count, "total": len(results)}, msg)
-
-
 routes = [
     Route("/_stcore/health", health_check, methods=["GET"]),
     Route("/health", health_check, methods=["GET"]),
     Route("/", root_status, methods=["GET"]),
     Route("/api/admin/overview", get_overview, methods=["GET"]),
-    Route("/api/admin/kb/status", get_kb_status_api, methods=["GET"]),
-    Route("/api/admin/kb/parse", post_kb_parse_api, methods=["POST"]),
-    Route("/api/admin/kb/upload", post_kb_upload_api, methods=["POST"]),
+    *build_catalog_and_pricing_routes(_require_admin, _parse_body, _ok, _err),
     Route("/api/admin/solutions", get_solutions, methods=["GET"]),
     Route("/api/admin/solutions/{log_id:int}", patch_solution, methods=["PATCH"]),
     Route("/api/admin/users", get_users, methods=["GET"]),

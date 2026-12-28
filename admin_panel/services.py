@@ -17,6 +17,7 @@ STANDARD_CATEGORIES: tuple[str, ...] = (
     "读码识别",
     "3D轮廓/拆垛",
     "多工位复合方案",
+    "故障排查/知识问答",
     "未分类",
 )
 
@@ -264,6 +265,7 @@ def query_audit_logs(
     engine: Engine,
     tool_name: str | None = None,
     review_status: str | None = None,
+    solution_category: str | None = None,
     keyword: str | None = None,
     limit: int = 150,
 ) -> list[dict[str, Any]]:
@@ -275,6 +277,9 @@ def query_audit_logs(
     if review_status:
         clauses.append("review_status = :review_status")
         params["review_status"] = review_status
+    if solution_category:
+        clauses.append("solution_category = :solution_category")
+        params["solution_category"] = solution_category
     if keyword:
         clauses.append("(COALESCE(question, '') ILIKE :kw OR COALESCE(solution_json::text, '') ILIKE :kw)")
         params["kw"] = f"%{keyword}%"

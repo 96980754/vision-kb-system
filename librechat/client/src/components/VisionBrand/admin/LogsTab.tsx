@@ -27,6 +27,17 @@ export function LogsTab({
   const [loading, setLoading] = useState(true);
 
   const [toolFilter, setToolFilter] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [categories, setCategories] = useState<string[]>([
+    '表面缺陷检测',
+    '尺寸测量',
+    '定位引导',
+    '读码识别',
+    '3D轮廓/拆垛',
+    '多工位复合方案',
+    '故障排查/知识问答',
+    '未分类',
+  ]);
   const [reviewFilter, setReviewFilter] = useState('');
   const [keyword, setKeyword] = useState('');
 
@@ -38,19 +49,23 @@ export function LogsTab({
     try {
       const qs = new URLSearchParams();
       if (toolFilter.trim()) qs.set('tool_name', toolFilter.trim());
+      if (categoryFilter) qs.set('solution_category', categoryFilter);
       if (reviewFilter) qs.set('review_status', reviewFilter);
       if (keyword.trim()) qs.set('keyword', keyword.trim());
-      const { data } = await adminFetch<{ items: AuditLogItem[] }>(
+      const { data } = await adminFetch<{ items: AuditLogItem[]; categories?: string[] }>(
         `/api/admin/audit-logs?${qs.toString()}`,
         token,
       );
       setAuditLogs(data.items);
+      if (Array.isArray(data.categories) && data.categories.length > 0) {
+        setCategories(data.categories);
+      }
     } catch (err) {
       onNotify('error', err instanceof Error ? err.message : '加载审计日志失败');
     } finally {
       setLoading(false);
     }
-  }, [toolFilter, reviewFilter, keyword, token, onNotify]);
+  }, [toolFilter, categoryFilter, reviewFilter, keyword, token, onNotify]);
 
   const loadOpLogs = useCallback(async () => {
     setLoading(true);
@@ -138,7 +153,20 @@ export function LogsTab({
       {subTab === 'audit' && (
         <>
           <AdminCard className="p-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <select
+                aria-label="按业务分类筛选"
+                value={categoryFilter}
+                onChange={(e) => setCategoryFilter(e.target.value)}
+                className={SELECT_CLASS}
+              >
+                <option value="">全部业务分类</option>
+                {categories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
               <select
                 aria-label="按工具名筛选"
                 value={toolFilter}
@@ -146,6 +174,7 @@ export function LogsTab({
                 className={SELECT_CLASS}
               >
                 <option value="">全部 MCP 工具</option>
+                <option value="evaluate_requirement_feasibility">evaluate_requirement_feasibility</option>
                 <option value="calc_vision_formula">calc_vision_formula</option>
                 <option value="query_hardware_sql">query_hardware_sql</option>
                 <option value="search_knowledge_graph">search_knowledge_graph</option>
@@ -203,6 +232,7 @@ export function LogsTab({
                     <tr>
                       <th className="w-16 px-4 py-2.5 font-medium">ID</th>
                       <th className="w-36 px-3 py-2.5 font-medium">时间</th>
+                      <th className="w-32 px-3 py-2.5 font-medium">业务分类</th>
                       <th className="w-40 px-3 py-2.5 font-medium">工具</th>
                       <th className="px-3 py-2.5 font-medium">问题 / 结果摘要</th>
                       <th className="w-28 px-3 py-2.5 font-medium">缺参 / 标注</th>
@@ -215,6 +245,12 @@ export function LogsTab({
                         <td className="text-text-secondary px-4 py-3 font-mono">#{row.id}</td>
                         <td className="text-text-secondary px-3 py-3 whitespace-nowrap tabular-nums">
                           {row.created_at}
+                        </td>
+                        <td className="px-3 py-3 whitespace-nowrap">
+                          <StatusBadge
+                            label={row.solution_category || '未分类'}
+                            variant={row.solution_category && row.solution_category !== '未分类' ? 'info' : 'neutral'}
+                          />
                         </td>
                         <td className="px-3 py-3 font-mono text-[11px]">{row.tool_name}</td>
                         <td className="max-w-md px-3 py-3">
