@@ -171,7 +171,16 @@ const VisionKitCompareCard = memo(({ content }: { content?: Array<TMessageConten
         </span>
       </div>
 
-      <div className={cn('grid gap-3 p-3.5', payload.kits.length >= 3 ? 'grid-cols-1 lg:grid-cols-3' : 'grid-cols-1 md:grid-cols-2')}>
+      <div
+        className={cn(
+          'grid gap-3 p-3.5',
+          payload.kits.length >= 3
+            ? 'grid-cols-1 lg:grid-cols-3'
+            : payload.kits.length === 2
+              ? 'grid-cols-1 md:grid-cols-2'
+              : 'grid-cols-1',
+        )}
+      >
         {payload.kits.map((kit) => {
           const isRec = Boolean(kit.recommended);
           const isPass = kit.compat_verdict === 'pass';

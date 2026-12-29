@@ -42,7 +42,9 @@ POOL_SQL = text(
     ") i ON TRUE "
     "WHERE c.category_id = :cat_id "
     "  AND (:brand IS NULL OR c.name_zh || '/' || c.name_en = :brand) "
-    "ORDER BY c.model_raw LIMIT :lim"
+    "  AND (:min_w IS NULL OR COALESCE((s.spec->>'width_px')::numeric, 0) >= :min_w) "
+    "ORDER BY COALESCE((s.spec->>'width_px')::numeric, 0) ASC, "
+    "         COALESCE((s.spec->>'image_circle_mm')::numeric, 0) DESC, c.model_raw LIMIT :lim"
 )
 
 
@@ -243,11 +245,20 @@ def assemble_compatible_kits(
     return kits
 
 
-def _fetch_pool(engine: Engine, cat_id: str | None, brand: str | None, limit: int = 60) -> list[dict[str, Any]]:
+def _fetch_pool(
+    engine: Engine,
+    cat_id: str | None,
+    brand: str | None,
+    limit: int = 80,
+    min_width: float | None = None,
+) -> list[dict[str, Any]]:
     if not cat_id:
         return []
     with engine.connect() as conn:
-        rows = conn.execute(POOL_SQL, {"cat_id": cat_id, "brand": brand, "lim": limit}).mappings().all()
+        rows = conn.execute(
+            POOL_SQL,
+            {"cat_id": cat_id, "brand": brand, "min_w": min_width, "lim": limit},
+        ).mappings().all()
     return [{
         "variant_id": str(r["variant_id"]), "brand": str(r["brand"]), "family": str(r["family"]),
         "category_zh": str(r["category_zh"]), "model": str(r["model_raw"]),
@@ -352,12 +363,16 @@ def select_compatible_kit(
     if requirement.fov_x_mm and requirement.min_defect_mm and requirement.oversampling_factor:
         req_px = math.ceil(requirement.fov_x_mm / requirement.min_defect_mm * requirement.oversampling_factor)
 
-    cameras = _fetch_pool(engine, cam_cat, brand, limit=60)
-    if not cameras and brand:
-        cameras = _fetch_pool(engine, cam_cat, None, limit=60)
-    lenses = _fetch_pool(engine, l_cat, None, limit=80) if l_cat else []
-    lights = _fetch_pool(engine, li_cat, None, limit=40)
-    controllers = _fetch_pool(engine, "lightcontroller", None, limit=40) if need_controller else []
+    min_w = round(req_px * 0.9, 1) if req_px > 0 and cam_cat not in ("threestructuredcamera", "threelinescancamera") else None
+    cameras = _fetch_pool(engine, cam_cat, brand, limit=120, min_width=min_w)
+    if not cameras:
+        cameras = _fetch_pool(engine, cam_cat, None, limit=120, min_width=min_w) or _fetch_pool(engine, cam_cat, None, limit=120)
+    lenses = _fetch_pool(engine, l_cat, None, limit=300) if l_cat else []
+    if l_cat == "telecentriclens":
+        # 补充标准定焦大像面镜头池作为超高分辨率/大靶面远心稀缺时的兼容备选
+        lenses = lenses + _fetch_pool(engine, "normallens", None, limit=200)
+    lights = _fetch_pool(engine, li_cat, None, limit=60)
+    controllers = _fetch_pool(engine, "lightcontroller", None, limit=60) if need_controller else []
 
     kits = assemble_compatible_kits(
         required_pixels_x=req_px,

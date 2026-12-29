@@ -95,7 +95,7 @@ export function PricingBatchCard({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold">
           <FileSpreadsheet className="size-4 text-emerald-600 dark:text-emerald-400" />
-          批量导入报价单（支持 Excel `.xlsx` / `.csv` + 预检冲突校验）
+          批量导入报价单（支持 Excel .xlsx / .csv，自动预检区间冲突）
         </div>
         <Button type="button" size="sm" variant="outline" onClick={() => void handleDownloadTemplate()} className="h-8 text-xs">
           <Download className="mr-1 size-3.5" />
@@ -112,10 +112,22 @@ export function PricingBatchCard({
             setFile(e.target.files?.[0] ?? null);
             setPreview(null);
           }}
-          className="border-border-medium bg-surface-secondary text-text-secondary max-w-xs cursor-pointer rounded-lg border px-2.5 py-1.5 text-xs file:mr-2 file:rounded file:border-0 file:bg-blue-600 file:px-2.5 file:py-1 file:text-xs file:font-medium file:text-white"
+          className="hidden"
         />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => inputRef.current?.click()}
+          className="h-8 text-xs"
+        >
+          <Upload className="mr-1.5 size-3.5 text-blue-600 dark:text-blue-400" />
+          选择报价文件（.xlsx / .csv）
+        </Button>
+        <span className="border-border-light bg-surface-secondary text-text-secondary max-w-xs truncate rounded-md border px-2.5 py-1 text-xs">
+          {file ? file.name : '未选择文件'}
+        </span>
         <Button type="button" size="sm" variant="outline" disabled={!file || busy} onClick={() => void runBatch(true)} className="h-8 text-xs">
-          <Upload className="mr-1 size-3.5" />
           {busy ? '处理中...' : '1. 预检冲突'}
         </Button>
         <Button
