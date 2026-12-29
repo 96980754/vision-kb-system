@@ -6,7 +6,7 @@ from typing import Any, Callable
 
 from pydantic import BaseModel, Field
 from starlette.requests import Request
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Route
 
 from catalog_service import (
@@ -16,6 +16,7 @@ from catalog_service import (
     query_hardware_catalog,
 )
 from kb_service import extract_document_text, get_lightrag_status, ingest_kb_document
+from pricing_batch import generate_pricing_template_csv, preview_or_import_pricing_batch
 from pricing_service import (
     create_pricing_rule,
     create_product_price,
@@ -140,6 +141,30 @@ def build_catalog_and_pricing_routes(
         success, msg = update_price_status(get_engine(), operator, price_id, body.status)
         return ok({"price_id": price_id, "status": body.status}, msg) if success else err(msg, 400)
 
+    async def get_pricing_template_api(request: Request) -> Response:
+        _, auth_err = require_admin(request)
+        if auth_err:
+            return auth_err
+        content = generate_pricing_template_csv()
+        return Response(
+            content=content,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="vision_pricing_template.csv"'},
+        )
+
+    async def post_pricing_batch_import_api(request: Request) -> JSONResponse:
+        operator, auth_err = require_admin(request)
+        if auth_err or not operator:
+            return auth_err or err("未授权", 401)
+        form = await request.form()
+        upload = form.get("file")
+        if upload is None or not hasattr(upload, "read"):
+            return err("请上传 .xlsx 或 .csv 报价文件", 400)
+        dry_run = str(form.get("dry_run", "true")).strip().lower() not in ("false", "0", "no")
+        filename = str(getattr(upload, "filename", "") or "prices.xlsx")
+        res = preview_or_import_pricing_batch(get_engine(), operator, filename, await upload.read(), dry_run=dry_run)
+        return ok(res, res.get("message", "ok")) if res.get("ok") else err(res.get("message", "导入失败"), 400)
+
     async def get_kb_status_api(request: Request) -> JSONResponse:
         _, auth_err = require_admin(request)
         return auth_err if auth_err else ok(get_lightrag_status(get_engine()))
@@ -190,6 +215,8 @@ def build_catalog_and_pricing_routes(
         Route("/api/admin/pricing/rules", post_pricing_rule_api, methods=["POST"]),
         Route("/api/admin/pricing/prices", post_product_price_api, methods=["POST"]),
         Route("/api/admin/pricing/prices/{price_id:str}/status", patch_product_price_status_api, methods=["PATCH"]),
+        Route("/api/admin/pricing/template", get_pricing_template_api, methods=["GET"]),
+        Route("/api/admin/pricing/batch-import", post_pricing_batch_import_api, methods=["POST"]),
         Route("/api/admin/kb/status", get_kb_status_api, methods=["GET"]),
         Route("/api/admin/kb/parse", post_kb_parse_api, methods=["POST"]),
         Route("/api/admin/kb/upload", post_kb_upload_api, methods=["POST"]),

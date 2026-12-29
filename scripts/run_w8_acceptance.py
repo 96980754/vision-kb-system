@@ -188,38 +188,37 @@ def login_jwt(librechat_url: str) -> str:
     return str(payload["token"])
 
 
-def pick_model(result: dict[str, Any]) -> dict[str, Any] | None:
-    cands = result.get("candidates") or []
-    return cands[0] if cands else None
-
-
 def run_single_case(spec: CaseSpec, mcp_url: str, mcp_headers: dict[str, str], auth_headers: dict[str, str]) -> dict[str, Any]:
     t0 = time.perf_counter()
     feas = mcp_call(mcp_url, "evaluate_requirement_feasibility", {"requirement": spec.requirement}, auth=mcp_headers)
     calc = mcp_call(mcp_url, "calc_vision_formula", {"formula_id": spec.formula_id, "params": spec.formula_params}, auth=mcp_headers)
-    cam_res = mcp_call(mcp_url, "query_hardware_sql", {"category": spec.camera_category, "limit": 3, "requirement": spec.requirement}, auth=mcp_headers)
-    lens_res = mcp_call(mcp_url, "query_hardware_sql", {"category": spec.lens_category, "limit": 3, "requirement": spec.requirement}, auth=mcp_headers)
-    light_res = mcp_call(mcp_url, "query_hardware_sql", {"category": spec.light_category, "limit": 3, "requirement": spec.requirement}, auth=mcp_headers)
-
-    cam, lens, light = pick_model(cam_res), pick_model(lens_res), pick_model(light_res)
-    compat = mcp_call(mcp_url, "verify_hardware_compatibility", {
-        "camera_model": cam["model"] if cam else None,
-        "lens_model": lens["model"] if lens else None,
-        "light_model": light["model"] if light else None,
+    kit_res = mcp_call(mcp_url, "select_compatible_kit", {
+        "requirement": spec.requirement,
+        "camera_category": spec.camera_category,
+        "lens_category": None if spec.camera_category == "3D结构光" else spec.lens_category,
+        "light_category": spec.light_category,
     }, auth=mcp_headers)
+    kits = kit_res.get("kits") or []
+    chosen_kit = next((k for k in kits if k.get("recommended")), kits[0] if kits else {})
+    cam = chosen_kit.get("camera")
+    lens = chosen_kit.get("lens")
+    light = chosen_kit.get("light")
+    ctrl = chosen_kit.get("controller")
 
     qty = len(spec.stations)
     bom_items = [x for x in (
         {"category": spec.camera_category, "model_code": cam["model"], "quantity": qty} if cam else None,
         {"category": spec.lens_category, "model_code": lens["model"], "quantity": qty} if lens else None,
         {"category": spec.light_category, "model_code": light["model"], "quantity": qty} if light else None,
+        {"category": "光源控制器", "model_code": ctrl["model"], "quantity": qty} if ctrl else None,
     ) if x]
     pricing = mcp_call(mcp_url, "evaluate_bom_pricing", {"bom_items": bom_items, "strategy": "balanced"}, auth=mcp_headers)
 
     selected_hw = [x for x in (
-        {"category": "工业相机", "brand": cam["brand"], "model": cam["model"], "price_tier": cam.get("price_tier", "主流"), "reason": "满足视野与像素当量核算"} if cam else None,
-        {"category": "工业镜头", "brand": lens["brand"], "model": lens["model"], "price_tier": lens.get("price_tier", "主流"), "reason": "匹配靶面与工作距离"} if lens else None,
+        {"category": "工业相机", "brand": cam["brand"], "model": cam["model"], "price_tier": cam.get("price_tier", "主流"), "reason": "联合选型满足视野与像素当量核算"} if cam else None,
+        {"category": "工业镜头", "brand": lens["brand"], "model": lens["model"], "price_tier": lens.get("price_tier", "主流"), "reason": "卡口与像面覆盖兼容校验通过"} if lens else None,
         {"category": "光源", "brand": light["brand"], "model": light["model"], "price_tier": light.get("price_tier", "主流"), "reason": "适配工件材质与特征增强"} if light else None,
+        {"category": "光源控制器", "brand": ctrl["brand"], "model": ctrl["model"], "price_tier": ctrl.get("price_tier", "主流"), "reason": "供电电压与 1.2x 功率余量校验通过"} if ctrl else None,
     ) if x]
     solution = {
         "title": spec.title,
@@ -268,10 +267,12 @@ def run_single_case(spec: CaseSpec, mcp_url: str, mcp_headers: dict[str, str], a
     pricing_str = json.dumps(pricing, ensure_ascii=False)
     rbac_clean = pricing.get("price_visibility") == "tier_only" and "unit_price_cny" not in pricing_str and "total_price_cny" not in pricing_str
 
+    compat_verdict = str(chosen_kit.get("compat_verdict", "unknown"))
     passed = (
         feas.get("status") == "ok"
         and calc.get("status") in ("ok", "warning")
         and len(selected_hw) >= 2
+        and compat_verdict != "block"
         and render.get("status") == "ok"
         and not has_cdn
         and sections_ok
@@ -288,9 +289,11 @@ def run_single_case(spec: CaseSpec, mcp_url: str, mcp_headers: dict[str, str], a
         "passed": passed,
         "elapsed_ms": elapsed_ms,
         "camera_model": cam["model"] if cam else "参数库未收录",
-        "lens_model": lens["model"] if lens else "参数库未收录",
+        "lens_model": lens["model"] if lens else "无需外配",
         "light_model": light["model"] if light else "参数库未收录",
-        "compat_verdict": compat.get("verdict", "unknown"),
+        "controller_model": ctrl["model"] if ctrl else "参数库未收录",
+        "compat_verdict": compat_verdict,
+        "similar_cases_count": len(kit_res.get("similar_cases") or []),
         "rbac_price_isolated": rbac_clean,
         "inline_no_cdn": not has_cdn,
         "sections_01_06_ok": sections_ok,

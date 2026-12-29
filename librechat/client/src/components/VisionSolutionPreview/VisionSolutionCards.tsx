@@ -1,5 +1,6 @@
 import { useLocalize } from '~/hooks';
 import { ExportButton } from './ProtectedExport';
+import VisionSolutionFeedbackBar from './VisionSolutionFeedbackBar';
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAtom } from 'jotai';
 import {
@@ -83,9 +84,9 @@ const VisionSolutionCardItem = memo(
     return (
       <div
         className={cn(
-          'mt-3 rounded-xl border p-3.5 transition-colors',
+          'mt-3 rounded-xl border p-3.5 transition-all',
           isActive
-            ? 'border-link/60 bg-link/40'
+            ? 'border-blue-500/50 bg-blue-500/[0.06] ring-1 ring-blue-500/20 shadow-sm'
             : 'border-border-medium bg-surface-secondary/70 hover:border-border-heavy',
         )}
       >
@@ -216,6 +217,13 @@ const VisionSolutionCardItem = memo(
               );
             })}
           </div>
+        )}
+
+        {!isInline && (
+          <VisionSolutionFeedbackBar
+            solutionTitle={solution.title}
+            conversationId={solution.conversationId}
+          />
         )}
       </div>
     );

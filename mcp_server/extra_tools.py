@@ -22,6 +22,8 @@ from access import Principal, current_user
 from asset_search import resolve_asset_for_download, search_visual_assets
 from catalog_lookup import lookup_product_spec as run_lookup_product_spec
 from compatibility import verify_hardware_compatibility as run_verify_compatibility
+from feasibility import RequirementInput
+from kit_selector import select_compatible_kit as run_select_compatible_kit
 from pricing import evaluate_bom_pricing as run_evaluate_pricing
 
 
@@ -48,6 +50,34 @@ def register_extra_tools_and_routes(
         if engine is None:
             return {"status": "error", "message": "数据库连接未配置，无法查询参数库"}
         return run_lookup_product_spec(engine, model=model, brand=brand, category=category, keyword=keyword, limit=limit)
+
+    @mcp.tool()
+    @audited("select_compatible_kit")
+    def select_compatible_kit(
+        requirement: RequirementInput,
+        camera_category: str | None = None,
+        lens_category: str | None = None,
+        light_category: str | None = None,
+        brand_preference: str | None = None,
+        budget_limit: float | None = None,
+        need_controller: bool = True,
+    ) -> dict[str, Any]:
+        """【推荐首选·成套联合兼容选型】基于工况需求一次性完成可行性校验、相机↔镜头（卡口/像面/解析力）与光源↔控制器（电压/1.2倍功率余量）联合匹配，直接输出经济/主流均衡/高性能三套零冲突配置、RBAC脱敏价格档位、推荐配件及历史相似落地案例。"""
+        engine = get_engine()
+        if engine is None:
+            return {"status": "error", "message": "数据库连接未配置，无法执行成套选型"}
+        req_obj = requirement if isinstance(requirement, RequirementInput) else RequirementInput.model_validate(requirement)
+        return run_select_compatible_kit(
+            engine,
+            requirement=req_obj,
+            camera_category=camera_category,
+            lens_category=lens_category,
+            light_category=light_category,
+            brand_preference=brand_preference,
+            budget_limit=budget_limit,
+            user_role=user_role_ctx.get("USER"),
+            need_controller=need_controller,
+        )
 
     @mcp.tool()
     @audited("verify_hardware_compatibility")

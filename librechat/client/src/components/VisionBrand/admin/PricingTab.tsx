@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, BadgeDollarSign, Plus, Search, ShieldCheck } from 'lucide-react';
 import { Button, Input } from '@librechat/client';
 import { adminFetch, type PricingOverviewData } from './api';
+import { PricingBatchCard } from './PricingBatchCard';
 import { AdminCard, EmptyBlock, LoadingBlock, SELECT_CLASS, StatusBadge } from './ui';
 
 export function PricingTab({
@@ -122,6 +123,15 @@ export function PricingTab({
           </div>
         </AdminCard>
       )}
+
+      <PricingBatchCard
+        token={token}
+        onNotify={onNotify}
+        onImported={() => {
+          onMutated();
+          void load();
+        }}
+      />
 
       <AdminCard className="p-4">
         <div className="mb-3 flex items-center gap-1.5 text-sm font-semibold">

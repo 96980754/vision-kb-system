@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import uuid
 from dataclasses import asdict
@@ -299,3 +300,73 @@ def get_solution_detail(
             "solution": detail,
         }
     )
+
+
+class SolutionFeedbackRequest(BaseModel):
+    solution_id: int | None = None
+    solution_title: str = Field(default="", max_length=200)
+    rating: Literal["up", "down"]
+    issue_tags: list[str] = Field(default_factory=list, max_length=6)
+    comment: str = Field(default="", max_length=500)
+    conversation_id: str | None = Field(default=None, max_length=120)
+
+
+@router.post("/feedback", response_model=ApiResponse)
+def submit_solution_feedback(
+    req: SolutionFeedbackRequest,
+    user: Principal = Depends(current_user),
+) -> ApiResponse:
+    """一线工程师对方案/问答提交点赞或问题反馈，直通 /admin 人工标注与归因分析队列。"""
+    engine = _get_engine()
+    if engine is None:
+        return ApiResponse(code=5001, message="数据库连接未配置", data=None)
+    clean_tags = [str(t).strip()[:32] for t in req.issue_tags if str(t).strip()]
+    tag_str = "、".join(clean_tags) if clean_tags else ("用户认可" if req.rating == "up" else "待归因优化")
+    prefix = "[用户好评👍]" if req.rating == "up" else "[用户反馈👎]"
+    note = f"{prefix} {tag_str}" + (f"：{req.comment.strip()}" if req.comment.strip() else "")
+
+    with engine.begin() as conn:
+        target_id: int | None = None
+        if req.solution_id is not None:
+            row = conn.execute(
+                text("SELECT id FROM audit_logs WHERE id = :id AND (:admin OR lower(user_email) = :email)"),
+                {"id": req.solution_id, "admin": user.admin, "email": user.email},
+            ).first()
+            target_id = int(row[0]) if row else None
+        elif req.solution_title.strip():
+            row = conn.execute(
+                text(
+                    "SELECT id FROM audit_logs WHERE tool_name = 'render_and_export_solution' "
+                    "AND lower(user_email) = :email AND COALESCE(solution_json->>'title', question, '') ILIKE :kw "
+                    "ORDER BY id DESC LIMIT 1"
+                ),
+                {"email": user.email, "kw": f"%{req.solution_title.strip()}%"},
+            ).first()
+            target_id = int(row[0]) if row else None
+
+        if target_id is not None:
+            conn.execute(
+                text(
+                    "UPDATE audit_logs SET issue_category = :ic, "
+                    "review_note = CASE WHEN COALESCE(review_note, '') = '' THEN :note ELSE review_note || E'\\n' || :note END "
+                    "WHERE id = :id"
+                ),
+                {"ic": "" if req.rating == "up" else tag_str, "note": note, "id": target_id},
+            )
+            return ApiResponse(message="反馈已同步至管理员复核队列", data={"audit_id": target_id, "rating": req.rating})
+
+        inserted = conn.execute(
+            text(
+                "INSERT INTO audit_logs (question, tool_name, tool_args, result_summary, solution_category, user_email, issue_category, review_note, review_status) "
+                "VALUES (:q, 'user_feedback', CAST(:args AS jsonb), :summary, '用户反馈', :email, :ic, :note, 'pending') RETURNING id"
+            ),
+            {
+                "q": req.solution_title or "对话方案反馈",
+                "args": json.dumps({"rating": req.rating, "tags": clean_tags, "conversation_id": req.conversation_id}, ensure_ascii=False),
+                "summary": note[:200],
+                "email": user.email,
+                "ic": "" if req.rating == "up" else tag_str,
+                "note": note,
+            },
+        ).first()
+        return ApiResponse(message="反馈已同步至管理员复核队列", data={"audit_id": int(inserted[0]) if inserted else 0, "rating": req.rating})

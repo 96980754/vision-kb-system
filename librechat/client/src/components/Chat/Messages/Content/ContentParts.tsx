@@ -56,7 +56,7 @@ import EditContentParts from './EditContentParts';
 import { EmptyText, AgentUpdate } from './Parts';
 import ApprovalProvider from './ApprovalContext';
 import Sources from '~/components/Web/Sources';
-import { VisionAssetGallery, VisionFollowUpCard, VisionSolutionCards } from '~/components/VisionSolutionPreview';
+import { VisionAssetGallery, VisionFollowUpCard, VisionKitCompareCard, VisionSolutionCards } from '~/components/VisionSolutionPreview';
 import ToolCallGroup from './ToolCallGroup';
 import { blocksLiveFold } from './live';
 import Part from './Part';
@@ -1652,6 +1652,7 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                     conversationId={conversationId}
                     messageId={messageId}
                   />
+                  <VisionKitCompareCard content={props.content} />
                   <VisionAssetGallery content={props.content} />
                   <VisionSolutionCards
                     content={props.content}
