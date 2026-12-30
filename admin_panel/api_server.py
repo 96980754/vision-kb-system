@@ -159,8 +159,9 @@ async def post_user(request: Request) -> JSONResponse:
     )
     if not ok:
         return _err(msg, 400)
-    write_admin_op_log(get_engine(), operator, "create_user", body.email.strip(), {"role": body.role})
-    return _ok({"email": body.email.strip(), "role": body.role}, msg)
+    target = (body.username or body.email).strip()
+    write_admin_op_log(get_engine(), operator, "create_user", target, {"role": body.role})
+    return _ok({"username": target, "role": body.role}, msg)
 
 
 async def patch_user_role(request: Request) -> JSONResponse:

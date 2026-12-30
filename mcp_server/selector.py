@@ -14,7 +14,7 @@ from typing import Any
 from sqlalchemy import Engine, bindparam, text
 
 from published_catalog import PUBLISHED_SQL
-from brand_catalog import ALLOWED_BRANDS, canonical_brand
+from brand_catalog import ALLOWED_BRANDS, canonical_brand, canonical_term
 ALLOWED_PRICE_TIERS: tuple[str, ...] = ("经济", "主流", "高端")
 NOT_FOUND_MESSAGE = "参数库未收录"
 CATEGORY_ALIASES: dict[str, str] = {
@@ -39,8 +39,8 @@ CATEGORY_ALIASES: dict[str, str] = {
 
 
 def canonical_category(value: str) -> str:
-    cleaned = value.strip()
-    return CATEGORY_ALIASES.get(cleaned.lower(), cleaned)
+    cleaned = canonical_term(value.strip())
+    return CATEGORY_ALIASES.get(cleaned.lower(), CATEGORY_ALIASES.get(value.strip().lower(), cleaned))
 
 
 @dataclass(frozen=True)

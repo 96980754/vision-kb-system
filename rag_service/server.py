@@ -23,7 +23,7 @@ from lightrag.llm.openai import openai_complete_if_cache, openai_embed
 from lightrag.utils import EmbeddingFunc
 from pydantic import BaseModel, ConfigDict, Field
 
-from brand_catalog import ALLOWED_BRANDS, canonical_brand
+from brand_catalog import ALLOWED_BRANDS, canonical_brand, expand_query_terms
 QueryMode = Literal["local", "global", "hybrid", "naive", "mix"]
 _RAG: LightRAG | None = None
 
@@ -235,19 +235,20 @@ def _extract_references_from_answer(answer: str) -> tuple[str, list[dict[str, st
 async def query_kg(req: QueryRequest) -> dict[str, Any]:
     rag = _require_rag()
     guardrail_prompt = _apply_brand_guardrail(req)
+    expanded_query, normalized_terms = expand_query_terms(req.query.strip())
     param = QueryParam(
         mode=req.mode,
         top_k=req.top_k,
         user_prompt=guardrail_prompt,
         include_references=True,
     )
-    raw_answer = await rag.aquery(req.query.strip(), param=param)
+    raw_answer = await rag.aquery(expanded_query, param=param)
     text_answer = raw_answer if isinstance(raw_answer, str) else str(raw_answer)
     _, references = _extract_references_from_answer(text_answer)
     # 兜底：若模型未按 Markdown References 段输出，调用 aquery_data/chunks_vdb 提取 Top 来源路径
     if not references and hasattr(rag, "chunks_vdb"):
         try:
-            hits = await rag.chunks_vdb.query(req.query.strip(), top_k=min(req.top_k, 6))
+            hits = await rag.chunks_vdb.query(expanded_query, top_k=min(req.top_k, 6))
             seen: set[str] = set()
             for idx, h in enumerate(hits or [], start=1):
                 fp = str(h.get("file_path") or h.get("full_doc_id") or "").strip()
@@ -265,6 +266,7 @@ async def query_kg(req: QueryRequest) -> dict[str, Any]:
         "status": "ok",
         "mode": req.mode,
         "min_score": req.min_score,
+        "normalized_terms": normalized_terms,
         "response": text_answer,
         "references": references[:10],
     }
