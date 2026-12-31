@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 import time
@@ -31,7 +32,10 @@ ROOT_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT_DIR / "scripts"))
 from smoke_test import env_val, load_dotenv, mcp_call  # noqa: E402
 
-DEFAULT_XLSX = Path("/home/hmy/demo/小百科资料（提供给第三方）/补充资料/评测基准集.xlsx")
+DEFAULT_XLSX = Path(
+    os.getenv("VISION_EVAL_XLSX")
+    or str(ROOT_DIR.parent / "小百科资料（提供给第三方）/补充资料/评测基准集.xlsx")
+)
 MODEL_TOKEN_RE = re.compile(r"\b([A-Za-z][A-Za-z0-9_/-]{3,32})\b")
 STOP_TOKENS = {"USB3", "GigE", "5GigE", "10GigE", "PoE", "CMOS", "CCD", "Rolling", "Global", "FOV", "AOI", "DPM", "OCR", "SDK", "TCP", "UDP", "VDC"}
 

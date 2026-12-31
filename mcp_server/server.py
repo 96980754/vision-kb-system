@@ -25,7 +25,7 @@ from fastmcp import FastMCP
 from pydantic import BaseModel, ValidationError
 from sqlalchemy import Engine, create_engine, text
 
-from access import is_mcp_authorized, Principal, can_download, current_user, trusted_email
+from access import is_mcp_authorized, Principal, can_download, current_user, resolve_mcp_role, trusted_email
 from api_v1 import router as vision_v1_router
 from category_classifier import infer_audit_category
 from extra_tools import register_extra_tools_and_routes
@@ -342,11 +342,14 @@ async def _mcp_api_key_guard(request: Request, call_next: Callable[..., Any]) ->
         if not is_mcp_authorized(request, expected_key):
             return JSONResponse(status_code=401, content={"detail": "MCP API Key 缺失或无效"})
     user_email = trusted_email(request) if is_mcp_path else ""
-    token = _CURRENT_USER_EMAIL.set(user_email)
+    user_role = resolve_mcp_role(request, user_email) if is_mcp_path else "USER"
+    token_email = _CURRENT_USER_EMAIL.set(user_email)
+    token_role = _CURRENT_USER_ROLE.set(user_role)
     try:
         return await call_next(request)
     finally:
-        _CURRENT_USER_EMAIL.reset(token)
+        _CURRENT_USER_ROLE.reset(token_role)
+        _CURRENT_USER_EMAIL.reset(token_email)
 
 
 api.add_middleware(

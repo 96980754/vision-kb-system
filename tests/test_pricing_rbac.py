@@ -56,3 +56,23 @@ def test_rank_by_budget_and_strategy() -> None:
     assert derive_price_tier(8500) == "主流"
     assert derive_price_tier(25000) == "高端"
     assert derive_price_tier(None) == "参数库未收录"
+
+
+def test_resolve_mcp_role_prevents_escalation_and_allows_trusted_downgrade(monkeypatch) -> None:
+    import access
+
+    class DummyReq:
+        def __init__(self, headers: dict[str, str]) -> None:
+            self.headers = headers
+
+    # 1. 无受信任邮箱 -> 无论请求头怎么伪造，强制 USER
+    assert access.resolve_mcp_role(DummyReq({"x-vision-user-role": "ADMIN"}), "") == "USER"
+
+    # 2. 数据库确认为 USER -> 请求头伪造 ADMIN 仍必须返回 USER
+    monkeypatch.setattr(access, "_lookup_role_from_mongo", lambda email: "USER")
+    assert access.resolve_mcp_role(DummyReq({"x-vision-user-role": "ADMIN"}), "u@visionkb.local") == "USER"
+
+    # 3. 数据库确认为 ADMIN -> 默认返回 ADMIN，但受信任调用方显式传 USER 可安全降级
+    monkeypatch.setattr(access, "_lookup_role_from_mongo", lambda email: "ADMIN")
+    assert access.resolve_mcp_role(DummyReq({}), "admin@visionkb.local") == "ADMIN"
+    assert access.resolve_mcp_role(DummyReq({"x-vision-user-role": "USER"}), "admin@visionkb.local") == "USER"
